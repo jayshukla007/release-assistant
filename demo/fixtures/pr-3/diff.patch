@@ -1,0 +1,14 @@
+diff --git a/app/routers/products.py b/app/routers/products.py
+index 9bf448d..2b27599 100644
+--- a/app/routers/products.py
++++ b/app/routers/products.py
+@@ -9,8 +9,7 @@ def serialize(product) -> dict:
+     return {
+         "id": product.id,
+         "name": product.name,
+-        "price": product.price_cents / 100,
+-        "category": product.category,
++        "unit_price": product.price_cents / 100,
+         "in_stock": product.stock > 0,
+     }
+ 

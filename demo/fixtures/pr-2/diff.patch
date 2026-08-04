@@ -1,0 +1,35 @@
+diff --git a/app/database.py b/app/database.py
+index dce6d4f..a94a2f5 100644
+--- a/app/database.py
++++ b/app/database.py
+@@ -10,8 +10,8 @@ PRODUCTS: dict[int, Product] = {
+ }
+ 
+ USERS: dict[int, User] = {
+-    1: User(1, "avang", "customer", legacy_id="LGCY-0042"),
+-    2: User(2, "jrmartin", "admin", legacy_id=None),
++    1: User(1, "avang", "customer"),
++    2: User(2, "jrmartin", "admin"),
+ }
+ 
+ ORDERS: dict[int, Order] = {}
+diff --git a/app/models.py b/app/models.py
+index 2b095e4..385338d 100644
+--- a/app/models.py
++++ b/app/models.py
+@@ -15,7 +15,6 @@ class User:
+     id: int
+     username: str
+     role: str  # "customer" | "admin"
+-    legacy_id: str | None = None  # identifier carried over from the pre-2022 import system
+ 
+ 
+ @dataclass
+diff --git a/migrations/003_drop_legacy_id.sql b/migrations/003_drop_legacy_id.sql
+new file mode 100644
+index 0000000..03968fe
+--- /dev/null
++++ b/migrations/003_drop_legacy_id.sql
+@@ -0,0 +1,2 @@
++-- 003: drop the legacy import identifier (cleanup, SHOP-102)
++ALTER TABLE users DROP COLUMN legacy_id;

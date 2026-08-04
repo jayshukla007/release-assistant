@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "release-assistant"
+version = "0.1.0"
+description = "Engineering Release Assistant — an AI agent that analyzes pull requests and produces risk-scored, verified review reports (PoC)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=0.2,<2",
+    "langchain>=0.3,<2",
+    "langchain-google-genai>=2.0",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.2",
+    "typer>=0.12",
+    "rich>=13.7",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+server = ["fastapi>=0.110", "uvicorn>=0.29"]
+tracing = ["langfuse>=2.0"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "fastapi>=0.110", "uvicorn>=0.29", "python-pptx>=0.6.23"]
+
+[project.scripts]
+release-assistant = "release_assistant.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["release_assistant*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

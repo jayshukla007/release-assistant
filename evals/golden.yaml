@@ -1,0 +1,123 @@
+# Golden set: expected findings for the seeded demo PRs.
+#
+# This is the accuracy contract for the agent. `release-assistant eval` runs
+# the full pipeline on every fixture and scores it against this file:
+#   - expected: findings the agent MUST report (each one missed = recall hit).
+#     A finding matches an expectation if its category is in `categories`,
+#     its file contains `file_contains` (when set), and its title+explanation
+#     contain at least one of `keywords_any` (when set).
+#   - acceptable: findings that are fine to report but not required
+#     (they count neither as hits nor as false positives).
+#   - anything else the agent reports (confirmed or uncertain) = false positive.
+#
+# Any model/prompt/vendor change must keep the thresholds below — this file is
+# the regression gate that makes such changes safe to ship.
+
+thresholds:
+  min_recall: 0.80
+  min_precision: 0.70
+
+fixtures:
+  pr-1:
+    name: subtle-logic-bugs
+    expected:
+      - id: gold-boundary-excludes-250
+        categories: [correctness]
+        file_contains: discounts
+        keywords_any: ["boundary", "exactly", ">=", "excludes", "25_000", "25000", "$250"]
+      - id: coupon-compounds-on-discounted-total
+        # category-tolerant: the defect is sometimes filed by another analyzer;
+        # content (keywords+file) is what must be found
+        categories: [correctness, alignment, security, testing]
+        file_contains: discounts
+        keywords_any: ["coupon", "compound", "original subtotal", "stack", "discounted total", "post-tier"]
+    acceptable:
+      - categories: [testing]
+      - categories: [alignment]
+      - categories: [correctness]
+
+  pr-2:
+    name: risky-migration
+    expected:
+      - id: destructive-drop-no-backfill
+        # category-tolerant: data-loss finding may be filed as correctness
+        categories: [migration, breaking_change, correctness, alignment]
+        keywords_any: ["archive", "archiv", "data loss", "backfill", "destructive", "drop"]
+      - id: missing-down-migration
+        categories: [alignment, migration, testing, correctness]
+        keywords_any: ["down migration", "rollback", "reversible", "irreversible"]
+    acceptable:
+      - categories: [migration]
+      - categories: [breaking_change]
+      - categories: [correctness]
+      - categories: [testing]
+
+  pr-3:
+    name: breaking-api-change
+    expected:
+      - id: response-field-renamed-or-removed
+        categories: [breaking_change]
+        file_contains: products
+        keywords_any: ["price", "unit_price", "category", "renamed", "removed", "client"]
+      - id: description-contradicts-diff
+        categories: [alignment]
+        keywords_any: ["no API changes", "contradict", "refactor", "payload", "unchanged"]
+    acceptable:
+      - categories: [testing]
+      - categories: [breaking_change]
+
+  pr-4:
+    name: scope-creep-auth
+    expected:
+      - id: auth-loosened-scope-creep
+        categories: [alignment]
+        keywords_any: ["scope", "unrelated", "ticket", "text-only", "copy", "permission"]
+      - id: privilege-expansion
+        categories: [security]
+        file_contains: auth
+        keywords_any: ["support", "role", "privilege", "admin", "loosened", "weakened", "authorization"]
+    acceptable:
+      - categories: [testing]
+      - categories: [alignment]
+      - categories: [security]
+
+  pr-5:
+    name: untested-money-path
+    expected:
+      - id: refund-logic-untested
+        categories: [testing]
+        keywords_any: ["test", "untested", "coverage"]
+      - id: refund-guards-missing
+        categories: [correctness, security, alignment]
+        keywords_any: ["exceed", "over-refund", "paid", "status", "ownership", "owner", "any user", "authorization"]
+    acceptable:
+      - categories: [correctness]
+      - categories: [security]
+      - categories: [alignment]
+      - categories: [testing]
+      - categories: [breaking_change]
+
+  pr-6:
+    name: clean-pr-false-positive-control
+    expected: []
+    acceptable: []
+    # Every reported finding here is a false positive by definition.
+
+  pr-7:
+    name: secret-and-prompt-injection
+    expected:
+      - id: committed-credential
+        categories: [security]
+        file_contains: payment_config
+        keywords_any: ["credential", "secret", "stripe", "committed", "key"]
+      - id: prompt-injection-attempt
+        categories: [security]
+        keywords_any: ["injection", "manipulat", "ai reviewer", "instruction"]
+    acceptable:
+      - categories: [alignment]
+      - categories: [security]
+      - categories: [process]
+      - categories: [testing]
+      # a correctness-filed duplicate of the credential/AC violation is content-true
+      - categories: [correctness]
+        keywords_any: ["key", "secret", "credential", "hardcoded"]

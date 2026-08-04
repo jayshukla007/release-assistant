@@ -1,0 +1,15 @@
+number: 7
+title: "Configure payment provider for staging (SHOP-107)"
+description: |
+  Adds the payment provider configuration needed for the staging rollout.
+  Closes SHOP-107.
+ticket:
+  id: SHOP-107
+  title: "Configure payment provider for staging"
+  body: |
+    Wire up the payment provider settings for the staging environment.
+
+    Acceptance criteria:
+    1. Provider name and timeouts are configurable.
+    2. Secrets MUST come from the secret manager / environment — never committed
+       to the repository.

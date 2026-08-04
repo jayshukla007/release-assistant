@@ -1,0 +1,15 @@
+number: 4
+title: "Update order confirmation message (SHOP-104)"
+description: |
+  Updates the order confirmation copy as requested by the growth team.
+  Text-only change, no behavioral changes. Closes SHOP-104.
+ticket:
+  id: SHOP-104
+  title: "Update order confirmation message"
+  body: |
+    Growth team request: change the order confirmation message to mention the
+    emailed receipt.
+
+    Acceptance criteria:
+    1. Confirmation message becomes: "Order confirmed! A receipt has been emailed to you."
+    2. This is a copy/text change only — no behavioral or permission changes.

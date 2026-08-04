@@ -1,0 +1,46 @@
+diff --git a/app/routers/products.py b/app/routers/products.py
+index 9bf448d..1f649c3 100644
+--- a/app/routers/products.py
++++ b/app/routers/products.py
+@@ -20,6 +20,17 @@ def list_products() -> list[dict]:
+     return [serialize(p) for p in database.PRODUCTS.values()]
+ 
+ 
++@router.get("/search")
++def search_products(q: str, limit: int = 10) -> list[dict]:
++    """Case-insensitive substring search over product names (SHOP-106)."""
++    query = q.strip().lower()
++    if not query:
++        raise HTTPException(status_code=422, detail="query must not be empty")
++    limit = max(1, min(limit, 50))
++    matches = [serialize(p) for p in database.PRODUCTS.values() if query in p.name.lower()]
++    return matches[:limit]
++
++
+ @router.get("/{product_id}")
+ def get_product(product_id: int) -> dict:
+     product = database.PRODUCTS.get(product_id)
+diff --git a/tests/test_products.py b/tests/test_products.py
+index ab50847..b8c52b5 100644
+--- a/tests/test_products.py
++++ b/tests/test_products.py
+@@ -14,3 +14,19 @@ def test_list_products_shape():
+ 
+ def test_get_product_not_found():
+     assert client.get("/products/999").status_code == 404
++
++
++def test_search_products_case_insensitive():
++    resp = client.get("/products/search", params={"q": "KEYBOARD"})
++    assert resp.status_code == 200
++    assert [p["name"] for p in resp.json()] == ["Mechanical Keyboard"]
++
++
++def test_search_products_empty_query_rejected():
++    assert client.get("/products/search", params={"q": "   "}).status_code == 422
++
++
++def test_search_products_limit_clamped():
++    resp = client.get("/products/search", params={"q": "a", "limit": 999})
++    assert resp.status_code == 200
++    assert len(resp.json()) <= 50

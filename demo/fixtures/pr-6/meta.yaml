@@ -1,0 +1,19 @@
+number: 6
+title: "Add product search endpoint (SHOP-106)"
+description: |
+  Adds GET /products/search with case-insensitive substring matching on the
+  product name, empty-query validation, and a clamped limit parameter.
+  Includes unit tests for matching, validation, and the limit clamp.
+  Closes SHOP-106.
+ticket:
+  id: SHOP-106
+  title: "Product search endpoint"
+  body: |
+    Storefront needs a lightweight product search.
+
+    Acceptance criteria:
+    1. GET /products/search?q=<term> returns products whose name contains the
+       term, case-insensitively.
+    2. An empty or whitespace-only query returns HTTP 422.
+    3. Optional limit parameter, clamped to at most 50 results.
+    4. Unit tests cover matching, validation, and the limit clamp.

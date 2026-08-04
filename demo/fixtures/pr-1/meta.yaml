@@ -1,0 +1,17 @@
+number: 1
+title: "Add gold discount tier (SHOP-101)"
+description: |
+  Implements the gold discount tier per SHOP-101.
+  Orders over $250 now get 15% off; the silver tier (10% at $100+) is unchanged.
+  Closes SHOP-101.
+ticket:
+  id: SHOP-101
+  title: "Introduce gold discount tier"
+  body: |
+    As a sales lead I want a gold discount tier so large orders convert better.
+
+    Acceptance criteria:
+    1. Orders of $250.00 or MORE (including exactly $250.00) receive a 15% gold discount.
+    2. The existing silver tier (10% at $100 or more) is unchanged; tiers do not stack.
+    3. Coupons continue to apply to the ORIGINAL subtotal and never compound with tier discounts.
+    4. Unit tests are updated to cover the gold tier and the tier boundaries.

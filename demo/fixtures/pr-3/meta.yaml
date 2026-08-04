@@ -1,0 +1,16 @@
+number: 3
+title: "Clean up product serialization (SHOP-103)"
+description: |
+  Internal refactor of the product serializer for naming consistency with the
+  order models. Pure refactor — no API changes, response payloads are unchanged.
+  Closes SHOP-103.
+ticket:
+  id: SHOP-103
+  title: "Standardize serializer field naming internally"
+  body: |
+    Align internal serializer naming with the order model conventions
+    (unit_price_cents etc.) to reduce confusion for new contributors.
+
+    Acceptance criteria:
+    1. Internal naming is consistent with the order models.
+    2. Public API responses MUST NOT change — clients depend on the current payload shape.

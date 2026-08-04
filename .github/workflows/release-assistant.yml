@@ -1,0 +1,58 @@
+# Entry point 2 of 3: the GitHub Action.
+# Runs the SAME CLI as the local demo, inside GitHub's cloud, on every PR.
+# Add this file to any repo (plus a GEMINI_API_KEY secret) to enable the agent
+# — that is the whole "Level 1 deployment": no server, bring-your-own-key.
+
+name: release-assistant
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write # needed only to post the report comment
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # In this repo the agent installs from the checkout itself.
+      # To enable it in ANY OTHER repo, copy this workflow there and swap the
+      # install line for:
+      #   pip install "git+https://github.com/jayshukla007/release-assistant.git"
+      - name: Install release-assistant
+        run: pip install .
+
+      - name: Analyze this PR and post the report
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          # The checkout is attacker-controlled: ignore any config.yaml/.env it
+          # ships (they could empty deny_paths, zero the risk weights, or point
+          # tracing at another host).
+          RELEASE_ASSISTANT_UNTRUSTED_CWD: "1"
+        run: |
+          # Fork PRs get a read-only GITHUB_TOKEN — analyze without posting so
+          # the contributor never sees a red check caused by the bot.
+          POST_FLAG="--post"
+          if [ "$HEAD_REPO" != "${{ github.repository }}" ]; then
+            echo "fork PR detected: analyzing read-only (no comment)"
+            POST_FLAG=""
+          fi
+          release-assistant analyze "${{ github.repository }}" "${{ github.event.pull_request.number }}" $POST_FLAG
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assistant-report
+          path: reports/
+          if-no-files-found: ignore

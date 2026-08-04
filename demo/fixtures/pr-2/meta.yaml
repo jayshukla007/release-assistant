@@ -1,0 +1,15 @@
+number: 2
+title: "Drop legacy import identifiers (SHOP-102)"
+description: |
+  Removes the legacy_id column and model field left over from the pre-2022
+  import system. Closes SHOP-102.
+ticket:
+  id: SHOP-102
+  title: "Remove legacy import system remnants"
+  body: |
+    The pre-2022 import system is fully decommissioned; its identifiers can go.
+
+    Acceptance criteria:
+    1. Archive existing legacy_id values to the audit store BEFORE dropping the column.
+    2. Provide a down migration so the change is reversible.
+    3. Remove all code references to legacy_id.

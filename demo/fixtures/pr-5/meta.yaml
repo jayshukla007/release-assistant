@@ -1,0 +1,16 @@
+number: 5
+title: "Add refund processing (SHOP-105)"
+description: |
+  Adds refund support for orders. New refunds module plus a refund endpoint.
+  Closes SHOP-105.
+ticket:
+  id: SHOP-105
+  title: "Support refunds for paid orders"
+  body: |
+    Customers should be able to get refunds on paid orders.
+
+    Acceptance criteria:
+    1. Only orders in status "paid" can be refunded.
+    2. Refund amount must not exceed the captured order total.
+    3. Only an admin or the order's owner can trigger a refund.
+    4. Unit tests cover the refund flow including edge cases.

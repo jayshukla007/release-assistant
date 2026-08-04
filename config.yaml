@@ -1,0 +1,64 @@
+# Release Assistant configuration.
+# Everything here has a sensible default in code — this file exists so that
+# swapping models/vendors or tuning behavior is a config change, not a code change.
+
+llm:
+  # Any provider supported by LangChain's init_chat_model:
+  #   google_genai | anthropic | openai | ollama ...
+  # Swapping vendors = change these two lines + set the key env var.
+  # NOTE: after any model change, re-run `release-assistant eval` — the golden
+  # set is the regression gate that makes model swaps safe.
+  provider: google_genai
+  model: gemini-2.5-flash
+  api_key_env: GEMINI_API_KEY
+  temperature: 0.1
+  # Free tier is ~10 requests/min → run analyzers sequentially (1).
+  # On a paid tier raise this to run analyzers in parallel.
+  max_concurrency: 1
+  max_retries: 6
+
+# Estimated cost reporting (USD per 1M tokens, paid-tier list prices).
+# Used only for the "what would this cost in production" panel.
+pricing:
+  gemini-2.5-flash: { input: 0.30, output: 2.50 }
+  gemini-2.5-pro: { input: 1.25, output: 10.00 }
+
+sanitizer:
+  # regex = lightweight, deterministic, no ML deps (PoC default).
+  # llm_guard = optional hardened path (requires `pip install llm-guard`).
+  engine: regex
+  # Paths excluded from LLM context entirely (glob patterns). Matched against
+  # both "path" and "/path", so a repo-root secrets/ dir is covered too.
+  deny_paths:
+    - ".env*"
+    - "*.env"
+    - "*.env.*"
+    - "**/.env*"
+    - "**/secrets/**"
+    - "secret*.y*ml"
+    - "**/*secrets*.y*ml"
+    - "*.pem"
+    - "*.key"
+    - "*.p12"
+    - "*.pfx"
+    - "*.jks"
+    - "*.keystore"
+    - "*.p8"
+    - "**/id_rsa*"
+    - "**/id_dsa*"
+    - "**/id_ecdsa*"
+    - "**/id_ed25519*"
+    - "**/credentials*"
+    - "**/*service-account*"
+    - "*.tfstate"
+    - "*.tfstate.*"
+    - ".npmrc"
+    - ".netrc"
+    - "**/.npmrc"
+    - "**/.netrc"
+
+scoring:
+  weights: { blocker: 40, high: 25, medium: 10, low: 4, info: 1 }
+  # Findings the verifier marked "uncertain" count at this fraction of weight.
+  uncertain_factor: 0.5
+  levels: { low: 10, medium: 30, high: 60 } # upper bounds; above "high" = critical

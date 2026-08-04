@@ -1,0 +1,37 @@
+diff --git a/app/discounts.py b/app/discounts.py
+index b1afca7..9f1cf74 100644
+--- a/app/discounts.py
++++ b/app/discounts.py
+@@ -1,19 +1,23 @@
+ """Discount rules for orders."""
+ 
+-TIER_THRESHOLD_CENTS = 10_000  # $100
++TIER_THRESHOLD_CENTS = 10_000  # $100 — silver tier
+ TIER_RATE = 0.10
++GOLD_THRESHOLD_CENTS = 25_000  # $250 — gold tier
++GOLD_RATE = 0.15
+ 
+ 
+ def apply_discount(subtotal_cents: int, coupon_rate: float = 0.0) -> int:
+     """Return the payable amount in cents after discounts.
+ 
+-    Business rule: orders of $100 or more get the 10% tier discount.
+-    Coupon discounts apply to the ORIGINAL subtotal and never compound
+-    with the tier discount.
++    Business rule: gold tier (15%) at $250 or more, silver tier (10%) at
++    $100 or more. Tiers do not stack. Coupon discounts apply to the
++    ORIGINAL subtotal and never compound with the tier discount.
+     """
+-    discount = 0.0
+-    if subtotal_cents >= TIER_THRESHOLD_CENTS:
+-        discount += subtotal_cents * TIER_RATE
++    total = float(subtotal_cents)
++    if subtotal_cents > GOLD_THRESHOLD_CENTS:
++        total -= total * GOLD_RATE
++    elif subtotal_cents >= TIER_THRESHOLD_CENTS:
++        total -= total * TIER_RATE
+     if coupon_rate:
+-        discount += subtotal_cents * coupon_rate
+-    return max(0, round(subtotal_cents - discount))
++        total -= total * coupon_rate
++    return max(0, round(total))

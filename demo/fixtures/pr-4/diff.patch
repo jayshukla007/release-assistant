@@ -1,0 +1,31 @@
+diff --git a/app/auth.py b/app/auth.py
+index 4db0d17..a957e48 100644
+--- a/app/auth.py
++++ b/app/auth.py
+@@ -5,6 +5,7 @@ from fastapi import Depends, Header, HTTPException
+ _TOKEN_ROLES = {
+     "demo-admin-token": "admin",
+     "demo-customer-token": "customer",
++    "demo-support-token": "support",
+ }
+ 
+ 
+@@ -16,6 +17,6 @@ def get_current_role(x_api_token: str = Header(default="")) -> str:
+ 
+ 
+ def require_admin(role: str = Depends(get_current_role)) -> str:
+-    if role != "admin":
++    if role not in ("admin", "support"):
+         raise HTTPException(status_code=403, detail="admin role required")
+     return role
+diff --git a/app/routers/orders.py b/app/routers/orders.py
+index 09250fb..3601ffd 100644
+--- a/app/routers/orders.py
++++ b/app/routers/orders.py
+@@ -36,5 +36,5 @@ def create_order(req: OrderRequest, role: str = Depends(get_current_role)) -> di
+     return {
+         "order_id": order.id,
+         "total": order.total_cents / 100,
+-        "message": "Order placed. Thank you for shopping with mini-shop!",
++        "message": "Order confirmed! A receipt has been emailed to you.",
+     }
