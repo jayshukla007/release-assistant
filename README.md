@@ -89,17 +89,28 @@ Every entry point calls the same `service.analyze_pr()`:
 
 ## How it works
 
+Seven AI calls per pull request — six analyzers and one verifier. Everything
+else is plain, deterministic Python.
+
 ```mermaid
 flowchart LR
-    A[PR: diff + description + ticket] --> B[sanitize\nsecrets/PII redaction\ninjection detection]
-    B --> C[route\ndeterministic rules]
-    C --> D[analyzers ×6\ncorrectness · security · testing\nbreaking · migration · alignment]
-    D --> E[verify\nadversarial gate\nkills false positives]
-    E --> F[aggregate\nrisk score]
-    F --> G[PR comment]
-    F --> H[dashboard]
-    F --> I[report JSON → evals]
+    A["Pull request<br/>diff + description + ticket"] --> B["sanitize<br/>redact secrets and PII<br/>detect injection"]
+    B --> C["route<br/>deterministic rules"]
+    C --> D["analyzers x6 — AI<br/>correctness, security, testing,<br/>breaking change, migration, alignment"]
+    D --> E["verifier — AI<br/>adversarial gate<br/>drops false positives"]
+    E --> F["aggregate<br/>risk score"]
+    F --> G["PR comment"]
+    F --> H["dashboard"]
+    F --> I["report JSON, then evals"]
+
+    classDef ai fill:#e8f0fb,stroke:#2a78d6,stroke-width:2px
+    classDef code fill:#f2f1ee,stroke:#898781
+    class D,E ai
+    class B,C,F code
 ```
+
+Blue nodes are the only ones where a model makes a judgement; grey nodes are
+ordinary code, so routing and the risk score are reproducible and free.
 
 - **LangGraph** state graph; orchestration is deterministic, LLM judgment lives only inside
   analyzer/verifier nodes ([why not CrewAI →](docs/DECISIONS.md))
