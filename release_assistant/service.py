@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .config import AppConfig, load_config
 from .core.llm import ChatModelClient, LLMClient
-from .core.pipeline import Pipeline
+from .core.workflow import AgentWorkflow
 from .core.report import to_markdown
 from .core.sanitizer import Sanitizer, build_sanitizer
 from .core.schemas import Report
@@ -31,7 +31,7 @@ async def analyze_pr(
     sanitizer = sanitizer or build_sanitizer(config.sanitizer.engine)
 
     pr = await provider.get_pr(repo, number)
-    graph = Pipeline(config=config, llm=llm, sanitizer=sanitizer).build()
+    graph = AgentWorkflow(config=config, llm=llm, sanitizer=sanitizer).build()
     state = await graph.ainvoke({"pr": pr, "findings": [], "usage": []})
     return state["report"]
 

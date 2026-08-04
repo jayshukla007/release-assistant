@@ -7,7 +7,7 @@ and design decisions" of the case study, in engineering-record form.
 
 ## ADR-1 — LangGraph for orchestration; explicitly not CrewAI
 
-**Decision:** deterministic LangGraph state graph; LLM judgment only inside analyzer/verifier nodes.
+**Decision:** deterministic LangGraph state graph; LLM judgment only inside agent nodes.
 
 **Alternatives:** CrewAI (role-playing autonomous agents), plain Python, Google ADK.
 
@@ -27,7 +27,7 @@ LangChain's `init_chat_model` behind an `LLMClient` protocol.
 
 **Why:** the PoC must cost $0 to run and be runnable by anyone. Flash is genuinely strong at
 code analysis, and the free tier's ~10 req/min shapes one design choice we'd want anyway:
-analyzer concurrency as a config knob. Vendor swap = 3 lines of config + `pip install` +
+agent concurrency as a config knob. Vendor swap = 3 lines of config + `pip install` +
 **a passed eval run** (ADR-5) — the eval gate, not the abstraction, is what makes swaps safe.
 
 **Trade-off accepted:** free-tier inputs may be used by Google for improvement. Acceptable
@@ -35,11 +35,11 @@ for public demo repos only; production uses paid/Vertex tier (GOVERNANCE.md).
 
 ## ADR-3 — Deterministic routing and scoring (no LLM in control flow)
 
-**Decision:** which analyzers run, and the risk score, are plain code.
+**Decision:** which agents run, and the risk score, are plain code.
 
-**Alternative:** an LLM "planner" node choosing analyzers; LLM-generated risk scores.
+**Alternative:** an LLM "planner" node choosing agents; LLM-generated risk scores.
 
-**Why:** reproducibility and cost. Path rules (migrations → migration analyzer; no ticket →
+**Why:** reproducibility and cost. Path rules (migrations → migration agent; no ticket →
 skip alignment + flag) cover routing with zero tokens and zero variance. A numeric score
 produced by an LLM would be unauditable; a severity-weighted sum is explainable to the
 person whose PR is being scored. The same logic makes eval results stable enough to be a
@@ -97,7 +97,7 @@ doesn't already prove — it's ~a day of endpoint mapping when needed.
 ## ADR-9 — Tickets analyzed as first-class input (the differentiator)
 
 **Decision:** the linked ticket's text joins the analysis context, and a dedicated alignment
-analyzer compares stated intent against the actual diff (scope creep, missing scope,
+agent compares stated intent against the actual diff (scope creep, missing scope,
 contradictions).
 
 **Why:** per-line code review is a crowded market (Copilot, CodeRabbit). Cross-artifact

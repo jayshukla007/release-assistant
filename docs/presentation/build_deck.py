@@ -226,11 +226,15 @@ def load_eval_metrics():
         clean = next(s for s in scores if s.fixture == "pr-6")
         tokens = [r.usage.total_tokens for r in reports]
         costs = [r.usage.est_cost_usd for r in reports]
+        rejected = sum(len(r.rejected_findings) for r in reports)
+        kept = sum(len(r.active_findings) for r in reports)
         return {
             "precision": tp / (tp + fp) if tp + fp else 1.0,
             "recall": tp / (tp + fn) if tp + fn else 1.0,
             "tp": tp, "fp": fp, "fn": fn,
             "clean_fp": len(clean.false_positives),
+            "rejected": rejected,
+            "reject_pct": round(100 * rejected / (rejected + kept)) if rejected + kept else 0,
             "avg_tokens": sum(tokens) // len(tokens),
             "avg_cost": sum(costs) / len(costs),
             "n": len(scores),
@@ -247,7 +251,7 @@ prs = Presentation()
 prs.slide_width, prs.slide_height = W, H
 prs.core_properties.title = "Release Assistant — Executive Proposal"
 prs.core_properties.author = "Engineering"
-TOTAL = 15
+TOTAL = 16
 
 
 # 1 ---------------------------------------------------------------- title
@@ -260,12 +264,12 @@ box = textbox(s, MARGIN, Inches(2.15), W - 2 * MARGIN, Inches(2.6))
 para(box.text_frame, "RELEASE ASSISTANT", size=13, color=ACCENT, bold=True, first=True, space_after=10)
 para(box.text_frame, "Every pull request, reviewed like a release depends on it.",
      size=38, color=INK, bold=True, space_after=14)
-para(box.text_frame, "An AI agent that reads the diff, the PR description, and the ticket together —",
+para(box.text_frame, "An agentic workflow: seven agents read the diff, the PR description, and the ticket",
      size=18, color=INK2, space_after=2)
-para(box.text_frame, "and turns them into a risk-scored, evidence-backed, verified release decision.",
+para(box.text_frame, "together, then turn them into a risk-scored, evidence-backed, verified release decision.",
      size=18, color=INK2, space_after=0)
 
-chips = ["Working PoC — in this repo", "$0 infrastructure", "Advisory-only by construction", "Accuracy measured, not asserted"]
+chips = ["Working PoC — in this repo", "Seven agents", "Advisory-only by construction", "Accuracy measured, not asserted"]
 cx = MARGIN
 for label in chips:
     width = Inches(0.32 + 0.093 * len(label))
@@ -315,7 +319,7 @@ header(s, "Proposal & Justification", "A release-readiness agent — not another
 cards = [
     ("1 · Risk-scored PR reports", "Every PR gets an evidence-backed report as a comment: findings with verbatim diff snippets, severity, a concrete failure scenario, and a suggested fix."),
     ("2 · Release-level aggregation", "A dashboard ranks every open PR by verified risk — the release picture per repo in one screen (multi-repo aggregation is the Level-3 step)."),
-    ("3 · Verified findings only", "An adversarial verification pass must confirm, reject, or mark uncertain every candidate finding before a human sees it. Rejected noise stays visible — auditable, not hidden."),
+    ("3 · A verification agent guards the output", "A seventh agent adjudicates every candidate the six specialists propose — confirm, reject, or uncertain — before a human sees it. Rejected noise stays visible: auditable, not hidden."),
 ]
 cx = MARGIN
 cw = Inches(3.9)
@@ -353,7 +357,8 @@ fitted_picture(s, IMAGES / "dashboard-charts.png", MARGIN, Inches(3.72), W - 2 *
 
 box = textbox(s, MARGIN, Inches(6.72), W - 2 * MARGIN, Inches(0.42))
 para(box.text_frame,
-     "The agent reports its own cost and its own filtered-out noise — 23 candidates rejected, 43% of everything the analyzers proposed.",
+     "The workflow reports its own cost and its own filtered-out noise: the rejected candidates in the third tile are "
+     "findings the six specialists proposed and the verification gate refused to pass on.",
      size=12.5, color=INK2, italic=True, first=True)
 footer(s)
 
@@ -370,8 +375,8 @@ para(tf, "A real finding on a real pull request — psf/requests #7431, code no 
          "The attribute is typed as never-None while __init__ still defaults it to None.",
      size=13, color=INK2, italic=True, first=True, space_after=9)
 for title, body in [
-    ("Severity, category, analyzer, verdict — one line", "the reviewer knows how much to care before reading any prose"),
-    ("The verbatim diff lines that evidence the claim", "evidence-or-silence is a rule in every analyzer prompt"),
+    ("Severity, category, agent, verdict — one line", "the reviewer knows how much to care before reading any prose"),
+    ("The verbatim diff lines that evidence the claim", "evidence-or-silence is a rule in every agent prompt"),
     ("Why it matters, then the specific fix", "a concrete failure scenario, never “this might be a problem”"),
     ("The verifier's own reasoning, shown", "reviewers can audit the filter, not just trust it"),
 ]:
@@ -418,7 +423,7 @@ footer(s)
 # 6 --------------------------------------------------------- architecture
 s = blank(prs)
 bg(s)
-header(s, "Agent & App Architecture", "One engine, three entry points")
+header(s, "Agent & App Architecture", "An agentic workflow with deterministic orchestration")
 
 entry_y = Inches(1.85)
 entries = [("CLI", "demos · any public PR"), ("GitHub Action", "per-team adoption — works today"), ("Webhook service", "hosted shape · containerized")]
@@ -436,17 +441,17 @@ para(engine.text_frame, "CORE ENGINE — LangGraph state graph; every entry poin
 stages = [
     ("Provider", "GitHub | fixtures\nGitLab/Jira: same interface"),
     ("Sanitizer", "secrets/PII redacted\ninjection detected"),
-    ("Router", "deterministic rules\npick analyzers"),
-    ("Analyzers ×6", "correctness · security · tests\nbreaking · migration · alignment"),
-    ("Verifier", "adversarial gate\nkills false positives"),
+    ("Router", "deterministic rules\npick agents"),
+    ("6 specialist agents", "correctness · security · tests\nAPI · database · release mgr"),
+    ("Verification Gate", "adjudicates every\ncandidate finding"),
     ("Risk score", "severity-weighted\ndeterministic"),
 ]
 sx = MARGIN + Inches(0.22)
 sw = Inches(1.72)
 sy = Inches(3.42)
 for i, (label, sub) in enumerate(stages):
-    color = ACCENT_DARK if label in ("Analyzers ×6", "Verifier") else INK
-    box_fill = RGBColor(0xE8, 0xF0, 0xFB) if label in ("Analyzers ×6", "Verifier") else CARD
+    color = ACCENT_DARK if label in ("6 specialist agents", "Verification Gate") else INK
+    box_fill = RGBColor(0xE8, 0xF0, 0xFB) if label in ("6 specialist agents", "Verification Gate") else CARD
     pipe_box(s, sx, sy, sw, Inches(1.15), label, sub, fill=box_fill, label_color=color, label_size=11.5)
     if i < len(stages) - 1:
         arrow_right(s, sx + sw - Inches(0.01), sy + Inches(0.5), width=Inches(0.26))
@@ -462,12 +467,49 @@ for label, sub in outputs:
 
 box = textbox(s, MARGIN, Inches(6.35), W - 2 * MARGIN, Inches(0.6))
 para(box.text_frame,
-     "LLM judgment lives ONLY inside the two highlighted nodes, with schema-validated outputs. Routing, scoring, and summaries are plain code — reproducible, auditable, free.",
+     "The two highlighted nodes are the seven agents — six specialists plus the gate that adjudicates them. Routing, scoring, and summaries are plain code: reproducible, auditable, free.",
      size=12.5, color=INK2, first=True, italic=True)
 footer(s)
 
 
-# 7 ---------------------------------------------- production architecture
+# 7 -------------------------------------------------------- the agent crew
+s = blank(prs)
+bg(s)
+header(s, "Agent & App Architecture", "The seven agents — and when each one wakes up")
+rows = [
+    ("Agent", "Role it plays", "What it may report", "Wakes up when"),
+    ("correctness", "Correctness Analyst", "logic defects introduced by the diff", "any non-docs change"),
+    ("security", "Application Security Reviewer", "authorization weakened, injection risk, data newly exposed", "any non-docs change"),
+    ("testing", "Test Coverage Auditor", "new behaviour shipped without tests", "production code changed"),
+    ("breaking_change", "API Compatibility Steward", "contracts consumers depend on, broken", "API or schema files touched"),
+    ("migration", "Database Reliability Reviewer", "destructive schema change, no backfill or rollback", "migration/SQL files touched"),
+    ("alignment", "Release Manager", "does the diff match what the ticket asked for?", "a ticket is linked"),
+    ("verifier", "Verification Gate", "adjudicates every candidate: confirm / reject / uncertain", "any specialist found something"),
+]
+table = make_table(s, len(rows), 4, MARGIN, Inches(1.85), W - 2 * MARGIN, Inches(4.4))
+table.columns[0].width = Inches(1.85)
+table.columns[1].width = Inches(2.95)
+table.columns[2].width = Inches(4.6)
+table.columns[3].width = Inches(2.63)
+for j, text in enumerate(rows[0]):
+    fill_cell(table.cell(0, j), text, size=12, color=WHITE, bold=True, fill=ACCENT_DARK)
+for i, row in enumerate(rows[1:], start=1):
+    gate = row[0] == "verifier"
+    shade = RGBColor(0xE8, 0xF0, 0xFB) if gate else (WHITE if i % 2 else RGBColor(0xF6, 0xF5, 0xF2))
+    for j, text in enumerate(row):
+        fill_cell(table.cell(i, j), text, size=11.5,
+                  color=(ACCENT_DARK if gate and j <= 1 else INK if j <= 1 else INK2),
+                  bold=(j <= 1), fill=shade)
+
+box = textbox(s, MARGIN, Inches(6.4), W - 2 * MARGIN, Inches(0.75))
+tf = box.text_frame
+para(tf, "Dispatch is conditional and deterministic — a documentation-only PR wakes nobody, and a PR whose specialists "
+         "all come back clean never pays for the gate. Adding an eighth agent is one entry in a registry: no workflow change.",
+     size=12.5, color=INK2, italic=True, first=True)
+footer(s)
+
+
+# 8 ---------------------------------------------- production architecture
 s = blank(prs)
 bg(s)
 header(s, "Agent & App Architecture", "Production architecture: same engine, hardened shell")
@@ -490,7 +532,7 @@ pipe_box(s, DX + Inches(4.2), Inches(2.87), Inches(3.8), Inches(0.72),
 arrow_down(s, DX + DW / 2 - Inches(0.08), Inches(3.64))
 
 pipe_box(s, DX, Inches(3.95), Inches(3.85), Inches(0.95),
-         "Analysis workers (the PoC engine)", "stateless · idempotent · autoscale 0→N\nper-tenant rate limits & token budgets",
+         "Agent workers (the PoC engine)", "stateless · idempotent · autoscale 0→N\nper-tenant rate limits & token budgets",
          fill=RGBColor(0xE8, 0xF0, 0xFB), label_color=ACCENT_DARK, label_size=12)
 arrow_right(s, DX + Inches(3.87), Inches(4.32))
 pipe_box(s, DX + Inches(4.2), Inches(3.95), Inches(3.8), Inches(0.95),
@@ -532,7 +574,7 @@ bg(s)
 header(s, "Trade-offs & Design Decisions", "Five deliberate choices (full ADRs in docs/DECISIONS.md)")
 rows = [
     ("We chose", "Over", "Because"),
-    ("LangGraph, deterministic graph", "CrewAI autonomous agents", "Trustworthiness needs reproducible runs and stable evals; agents negotiating control flow give neither"),
+    ("Agents dispatched by a deterministic graph", "Autonomous agents that negotiate (CrewAI)", "Same seven agents either way — but letting them choose the control flow costs reproducible runs and stable evals, which is the whole product"),
     ("A dedicated verifier pass (extra LLM call per PR)", "Cheaper single-pass analysis", "False positives are the #1 adoption killer. Same model in an adversarial role today; a cross-vendor verifier is a config change if pilot FP data warrants it"),
     ("Golden-set eval as a hard gate", "“Looks good” prompt tuning", "Quality becomes a regression-tested number; prompts and models change only through passing runs"),
     ("Free-tier Gemini behind a vendor-portable client", "Committing to one vendor", "$0 PoC today; swap = 3 lines of config + a passed eval — procurement stays free to choose"),
@@ -576,7 +618,7 @@ tf = right.text_frame
 pairs = [
     ("Data minimization", "Author identity never sent. Deny-listed files never read. Secrets & PII redacted in-process before any transmission — with an auditable redaction log in every report."),
     ("Prompt-injection defense", "Untrusted PR text is delimited data, never instructions; manipulation attempts are pattern-detected and become findings themselves. Demonstrated live (PR-7)."),
-    ("Fail-safe defaults", "Verifier down → findings downgrade to “uncertain”, never up to confirmed. Analyzer down → visible “skipped”, never a silent gap."),
+    ("Fail-safe defaults", "Verifier down → findings downgrade to “uncertain”, never up to confirmed. Agent down → visible “skipped”, never a silent gap."),
     ("Production data posture", "Paid/Vertex endpoints: no training on inputs, retention controls, regional residency. Tracing (Langfuse) self-hostable."),
 ]
 first = True

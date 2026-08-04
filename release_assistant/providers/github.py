@@ -20,7 +20,7 @@ API = "https://api.github.com"
 
 # Closing keywords GitHub recognizes for linking issues, e.g. "Closes #12".
 # Deliberately NO bare-"#N" fallback: guessing the ticket from a passing
-# mention feeds the alignment analyzer a wrong intent to diff against, which
+# mention feeds the alignment agent a wrong intent to diff against, which
 # is worse than the honest "no linked ticket" flag.
 _TICKET_REF = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 

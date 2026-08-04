@@ -89,7 +89,7 @@ and reported alongside the redacted committed credential.
   opinion; rejected candidates remain visible so reviewers can audit the filter itself.
 - **Calibrated presentation:** every finding carries evidence (verbatim snippet + file),
   confidence, and its verification reason. Uncertain ≠ confirmed, and the report says so.
-- **Fail-safe defaults:** verifier failure downgrades findings to uncertain; analyzer
+- **Fail-safe defaults:** verifier failure downgrades findings to uncertain; agent
   failure is a visible "skipped", never a silent gap; truncated diffs raise an explicit
   "analysis is partial" finding.
 - **Drift monitoring (production):** Langfuse traces every stage (prompt, output, tokens,

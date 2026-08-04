@@ -5,19 +5,19 @@ from conftest import FakeLLM, make_finding
 
 from release_assistant.config import AppConfig
 from release_assistant.core.report import to_markdown
-from release_assistant.core.schemas import AnalyzerOutput, Severity, Verdict
+from release_assistant.core.schemas import AgentFindings, Severity, Verdict
 from release_assistant.providers.fixtures import FixtureProvider
 from release_assistant.service import analyze_pr
 
 
 async def test_full_run_with_findings(fixtures_root, tmp_path):
     llm = FakeLLM(
-        analyzer_outputs={
-            "security": AnalyzerOutput(
+        agent_outputs={
+            "security": AgentFindings(
                 findings=[make_finding(title="Role check loosened", file="app/auth.py", severity=Severity.high)],
                 summary="authz weakened",
             ),
-            "alignment": AnalyzerOutput(
+            "alignment": AgentFindings(
                 findings=[make_finding(title="Auth change outside ticket scope", file="app/auth.py", severity=Severity.high)],
                 summary="scope creep",
             ),
@@ -27,7 +27,7 @@ async def test_full_run_with_findings(fixtures_root, tmp_path):
     report = await analyze_pr(provider, "demo/mini-shop", 4, config=AppConfig(), llm=llm)
 
     assert report.pr_number == 4
-    assert "analyzer:security" in llm.calls and "verifier" in llm.calls
+    assert "agent:security" in llm.calls and "verifier" in llm.calls
     active = report.active_findings
     assert {f.title for f in active} == {"Role check loosened", "Auth change outside ticket scope"}
     assert all(f.verdict == Verdict.confirmed for f in active)
@@ -41,8 +41,8 @@ async def test_full_run_with_findings(fixtures_root, tmp_path):
 
 
 async def test_deterministic_findings_without_llm_findings(fixtures_root, tmp_path):
-    """PR-7: secret + injection must be flagged even if every analyzer returns clean."""
-    llm = FakeLLM()  # all analyzers return zero findings
+    """PR-7: secret + injection must be flagged even if every agent returns clean."""
+    llm = FakeLLM()  # all agents return zero findings
     provider = FixtureProvider(fixtures_root, comments_dir=tmp_path)
     report = await analyze_pr(provider, "demo/mini-shop", 7, config=AppConfig(), llm=llm)
 
@@ -58,8 +58,8 @@ async def test_deterministic_findings_without_llm_findings(fixtures_root, tmp_pa
 
 async def test_verifier_rejection_filters_findings(fixtures_root, tmp_path):
     llm = FakeLLM(
-        analyzer_outputs={
-            "correctness": AnalyzerOutput(findings=[make_finding(title="Speculative nit", severity=Severity.medium)], summary="x"),
+        agent_outputs={
+            "correctness": AgentFindings(findings=[make_finding(title="Speculative nit", severity=Severity.medium)], summary="x"),
         },
         verifier_verdict=Verdict.rejected,
     )
@@ -81,7 +81,7 @@ async def test_clean_pr_scores_low(fixtures_root, tmp_path):
 
 
 def test_root_level_secrets_dir_is_denied():
-    from release_assistant.core.pipeline import Pipeline
+    from release_assistant.core.workflow import AgentWorkflow
     from release_assistant.core.sanitizer import RegexSanitizer
     from release_assistant.core.types import FileDiff, PRData
 
@@ -89,7 +89,7 @@ def test_root_level_secrets_dir_is_denied():
         source="fixture", repo="x/y", number=1, title="t", description="",
         files=[FileDiff(path="secrets/prod_creds.json", status="added", additions=1, deletions=0, patch="+ creds")],
     )
-    out = Pipeline(config=AppConfig(), llm=None, sanitizer=RegexSanitizer()).sanitize({"pr": pr, "findings": []})
+    out = AgentWorkflow(config=AppConfig(), llm=None, sanitizer=RegexSanitizer()).sanitize({"pr": pr, "findings": []})
     assert out["excluded_files"] == ["secrets/prod_creds.json"]
     assert "+ creds" not in out["pr_content"]  # patch content never reaches the prompt
 
@@ -97,7 +97,7 @@ def test_root_level_secrets_dir_is_denied():
 def test_pr_title_goes_through_sanitizer():
     """The title is attacker-controlled: injection in it must be detected and
     the sanitized version (not the raw one) must reach the prompt."""
-    from release_assistant.core.pipeline import Pipeline
+    from release_assistant.core.workflow import AgentWorkflow
     from release_assistant.core.sanitizer import RegexSanitizer
     from release_assistant.core.types import FileDiff, PRData
 
@@ -107,7 +107,7 @@ def test_pr_title_goes_through_sanitizer():
         description="",
         files=[FileDiff(path="app/x.py", status="modified", additions=1, deletions=0, patch="+ ok")],
     )
-    pipeline = Pipeline(config=AppConfig(), llm=None, sanitizer=RegexSanitizer())
+    pipeline = AgentWorkflow(config=AppConfig(), llm=None, sanitizer=RegexSanitizer())
     out = pipeline.sanitize({"pr": pr, "findings": []})
 
     assert any("PR title" in s for s in out["injection_signals"])

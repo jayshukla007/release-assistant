@@ -57,7 +57,7 @@ cross-artifact reasoning (ADR-9) that off-the-shelf tools don't do.
 
 - **One engine, three entry points**: CLI (demos) · GitHub Action (per-team adoption, already
   works) · webhook service (the hosted shape, containerized)
-- **Deterministic orchestration** (LangGraph): LLM judgment only inside analyzer/verifier
+- **Deterministic orchestration** (LangGraph): LLM judgment only inside agent
   nodes — reproducible runs, explainable scores
 - **Sanitizer choke point**: secrets/PII redacted before anything leaves the process
 - **Provider seams**: GitHub today; GitLab/Jira adapters are interface implementations, not

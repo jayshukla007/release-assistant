@@ -2,7 +2,7 @@
 
 An AI agent that reviews pull requests the way a release manager wishes every PR were reviewed:
 it reads the **diff, the PR description, and the linked ticket together**, runs a set of
-specialized analyzers (correctness, security, test coverage, breaking changes, migration
+specialized agents (correctness, security, test coverage, breaking changes, migration
 safety, diff↔ticket alignment), **adversarially verifies every candidate finding** to kill
 false positives, and produces a **risk-scored report** — rendered as a PR comment, terminal
 output, and a release-readiness dashboard.
@@ -30,8 +30,8 @@ xdg-open dashboard/index.html   # macOS: open dashboard/index.html
 ```
 
 No GitHub account, no Docker, no server needed for the demo. Free-tier rate limits
-(~10 requests/min) are handled with sequential analyzer runs + backoff — a paid key can set
-`llm.max_concurrency` higher in `config.yaml` and run analyzers in parallel.
+(~10 requests/min) are handled with sequential agent runs + backoff — a paid key can set
+`llm.max_concurrency` higher in `config.yaml` and run agents in parallel.
 
 To try a single fixture first: `.venv/bin/release-assistant demo 4`
 
@@ -89,15 +89,16 @@ Every entry point calls the same `service.analyze_pr()`:
 
 ## How it works
 
-Seven AI calls per pull request — six analyzers and one verifier. Everything
-else is plain, deterministic Python.
+Seven agents per pull request — six specialists, then a Verification Gate that
+decides which of their findings a human ever sees. Everything around them is
+plain, deterministic Python.
 
 ```mermaid
 flowchart LR
     A["Pull request<br/>diff + description + ticket"] --> B["sanitize<br/>redact secrets and PII<br/>detect injection"]
-    B --> C["route<br/>deterministic rules"]
-    C --> D["analyzers x6 — AI<br/>correctness, security, testing,<br/>breaking change, migration, alignment"]
-    D --> E["verifier — AI<br/>adversarial gate<br/>drops false positives"]
+    B --> C["route<br/>which agents wake up"]
+    C --> D["6 specialist agents<br/>Correctness · Security · Test Coverage<br/>API Compatibility · Database · Release Manager"]
+    D --> E["Verification Gate<br/>adjudicates every candidate<br/>drops false positives"]
     E --> F["aggregate<br/>risk score"]
     F --> G["PR comment"]
     F --> H["dashboard"]
@@ -109,11 +110,25 @@ flowchart LR
     class B,C,F code
 ```
 
-Blue nodes are the only ones where a model makes a judgement; grey nodes are
-ordinary code, so routing and the risk score are reproducible and free.
+The blue nodes are the agents — the only place a model makes a judgement. Grey
+nodes are ordinary code, so routing and the risk score are reproducible and free.
+Roughly 40% of what the specialists propose is rejected at the gate.
+
+| Agent | Role | Wakes up when |
+|-------|------|---------------|
+| `correctness` | Correctness Analyst | any non-docs change |
+| `security` | Application Security Reviewer | any non-docs change |
+| `testing` | Test Coverage Auditor | production code changed |
+| `breaking_change` | API Compatibility Steward | API-surface or schema files touched |
+| `migration` | Database Reliability Reviewer | migration/SQL files touched |
+| `alignment` | Release Manager | a ticket is linked |
+| `verifier` | **Verification Gate** | any specialist found something |
+
+Adding a specialist means appending one `Agent(...)` to `AGENTS` in
+`core/agents.py` — the workflow, scoring, and renderers read the registry.
 
 - **LangGraph** state graph; orchestration is deterministic, LLM judgment lives only inside
-  analyzer/verifier nodes ([why not CrewAI →](docs/DECISIONS.md))
+  agent nodes ([why not CrewAI →](docs/DECISIONS.md))
 - **Sanitizer choke point**: secrets/PII are redacted *before* any external transmission;
   committed credentials and prompt-injection attempts become deterministic findings
   ([threat model →](docs/GOVERNANCE.md))
@@ -151,7 +166,7 @@ config; the eval gate is what makes it safe.
 
 ```
 release_assistant/        the agent package
-├── core/                 pipeline (LangGraph), analyzers+prompts, verifier,
+├── core/                 workflow (LangGraph), the 7 agents + their prompts,
 │                         sanitizer, LLM layer, schemas, report renderers
 ├── providers/            GitHub + local-fixture providers (GitLab/Jira = same interface)
 ├── cli.py · server.py    entry points (the Action reuses the CLI)

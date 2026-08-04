@@ -41,7 +41,7 @@ class Verdict(str, Enum):
 
 
 class RawFinding(BaseModel):
-    """What an analyzer LLM call must return for each issue it finds."""
+    """What an agent LLM call must return for each issue it finds."""
 
     title: str = Field(description="One-line statement of the defect, specific and concrete")
     severity: Severity
@@ -53,16 +53,16 @@ class RawFinding(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0, description="How certain you are this is a real issue (0-1)")
 
 
-class AnalyzerOutput(BaseModel):
+class AgentFindings(BaseModel):
     findings: list[RawFinding] = Field(default_factory=list, description="Empty list when the change is clean — do not invent issues")
-    summary: str = Field(description="One sentence: overall assessment from this analyzer's perspective")
+    summary: str = Field(description="One sentence: overall assessment from this agent's perspective")
 
 
 class Finding(RawFinding):
     """A RawFinding enriched with provenance and verification state."""
 
     id: str
-    analyzer: str
+    agent: str
     category: Category
     verdict: Verdict | None = None
     verification_reason: str | None = None
@@ -102,7 +102,7 @@ class TicketRef(BaseModel):
 
 class ReportUsage(BaseModel):
     model: str
-    per_stage: dict[str, int] = Field(default_factory=dict)  # stage -> total tokens
+    per_agent: dict[str, int] = Field(default_factory=dict)  # "agent:<name>" | "verifier" -> total tokens
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
@@ -118,9 +118,9 @@ class Report(BaseModel):
     pr_url: str | None = None
     generated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
     ticket: TicketRef | None = None
-    analyzers_run: list[str] = Field(default_factory=list)
-    analyzers_skipped: dict[str, str] = Field(default_factory=dict)  # name -> by-design routing reason
-    analyzers_failed: dict[str, str] = Field(default_factory=dict)  # name -> runtime error (must be visible, alertable)
+    agents_run: list[str] = Field(default_factory=list)
+    agents_skipped: dict[str, str] = Field(default_factory=dict)  # name -> by-design routing reason
+    agents_failed: dict[str, str] = Field(default_factory=dict)  # name -> runtime error (must be visible, alertable)
     findings: list[Finding] = Field(default_factory=list)  # every candidate, with verdicts
     risk_score: int = 0
     risk_level: str = "low"

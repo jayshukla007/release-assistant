@@ -23,7 +23,7 @@ def test_ticket_refs_closing_keywords_only():
     assert extract_ticket_refs("Fixes #12 and relates to #99") == [12]
     assert extract_ticket_refs("Closes #3, closes #3, resolves #4") == [3, 4]
     # bare mentions are deliberately NOT treated as the ticket — a guessed
-    # ticket feeds the alignment analyzer wrong intent (worse than none)
+    # ticket feeds the alignment agent wrong intent (worse than none)
     assert extract_ticket_refs("see #7 and #8") == []
     assert extract_ticket_refs("no refs here") == []
 

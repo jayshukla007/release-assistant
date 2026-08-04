@@ -17,8 +17,8 @@ flowchart TB
         P["Provider<br/>GitHub or local fixtures<br/>GitLab/Jira: same interface"]
         SAN["Sanitizer<br/>single choke point<br/>secrets, PII, injection"]
         RT["Router<br/>deterministic rules"]
-        AN["Analyzers x6 — AI<br/>schema-validated output"]
-        VF["Verifier — AI<br/>adversarial gate"]
+        AN["6 specialist agents<br/>Correctness, Security, Test Coverage,<br/>API Compatibility, Database, Release Manager"]
+        VF["Verification Gate<br/>adjudicates every candidate"]
         AG["Aggregator<br/>deterministic risk score"]
     end
     subgraph outputs["Renderings of one Report JSON"]
@@ -37,57 +37,68 @@ flowchart TB
     class AN,VF ai
 ```
 
-The two highlighted nodes are the only place a model makes a judgement — seven
-LLM calls per pull request (six analyzers plus one verifier). Everything else,
-including which analyzers run and what the risk score is, is ordinary Python.
+The highlighted nodes are the agents — the only place a model makes a judgement.
+Everything else, including which agents wake up and what the risk score is, is
+ordinary Python.
 
-## The pipeline (LangGraph state graph)
+## The workflow (LangGraph state graph)
 
-`sanitize → route → analyze → (verify | aggregate) → aggregate`
+`sanitize → route → agents → (verify | aggregate) → aggregate`
 
 | Node | Kind | What it does |
 |------|------|--------------|
 | **sanitize** | deterministic | Excludes deny-listed paths; redacts secrets/PII per file *before any external transmission*; detects prompt-injection signals; emits rule-based findings (committed credential, injection attempt, truncated diff) |
-| **route** | deterministic | Path/pattern rules decide which analyzers run (migration analyzer only when migrations/SQL are touched, alignment only when a ticket exists, everything skipped for docs-only PRs); emits the "no linked ticket" finding |
-| **analyze** | LLM | Selected analyzers run with a shared, sanitized PR context block; structured output (`AnalyzerOutput`) is schema-validated at the call layer; concurrency is a config knob (sequential on the free tier); an analyzer failure degrades to a "skipped" note, never kills the run |
-| **verify** | LLM | A skeptical second pass adjudicates every candidate finding: confirmed / rejected / uncertain. Fail-safe: if the verifier itself fails, findings downgrade to *uncertain*, never silently pass as confirmed. Skipped entirely when there are no LLM findings |
+| **route** | deterministic | Path/pattern rules decide which agents wake up (the migration agent only when migrations/SQL are touched, the Release Manager only when a ticket exists, none of them for docs-only PRs); emits the "no linked ticket" finding |
+| **agents** | AI | The selected specialist agents run against a shared, sanitized PR context block; each returns `AgentFindings`, schema-validated at the call layer; concurrency is a config knob (sequential on the free tier); one agent failing degrades the report, never kills the run |
+| **verify** | AI | The Verification Gate adjudicates every candidate finding: confirmed / rejected / uncertain. Fail-safe: if the gate itself fails, findings downgrade to *uncertain*, never silently pass as confirmed. Skipped entirely when no agent found anything |
 | **aggregate** | deterministic | Severity-weighted risk score (uncertain findings at a configured fraction), risk level, deterministic executive summary, first-party token/cost accounting |
 
-## Which parts are AI, and which are not
+## The agents
 
-Exactly **seven model calls per pull request**. Nothing else in the system talks to a
-model:
+Seven agents, each one model call with a role, a remit, and a schema-validated output
+contract. Six specialists report candidate findings; the seventh decides which of them a
+human ever sees. All seven are defined in `core/agents.py` — the workflow itself contains
+no prompts.
 
-| # | Call | What it judges |
-|---|------|----------------|
-| 1 | analyzer: correctness | logic defects introduced by the diff |
-| 2 | analyzer: security | authorization weakened, injection risk, data newly exposed |
-| 3 | analyzer: testing | new behaviour shipped without tests |
-| 4 | analyzer: breaking_change | contracts consumers depend on, broken |
-| 5 | analyzer: migration | destructive schema changes, no backfill or rollback |
-| 6 | analyzer: alignment | does the diff match what the ticket asked for? |
-| 7 | **verifier** | adjudicates every candidate the six produced: confirmed / rejected / uncertain |
+| Agent | Role it plays | Remit | Wakes up when |
+|-------|---------------|-------|---------------|
+| `correctness` | Correctness Analyst | logic defects introduced by the diff | any non-docs change |
+| `security` | Application Security Reviewer | authorization weakened, injection risk, data newly exposed | any non-docs change |
+| `testing` | Test Coverage Auditor | new behaviour shipped without tests | production code changed |
+| `breaking_change` | API Compatibility Steward | contracts consumers depend on, broken | API-surface or schema files touched |
+| `migration` | Database Reliability Reviewer | destructive schema changes, no backfill or rollback | migration/SQL files touched |
+| `alignment` | Release Manager | does the diff match what the ticket asked for? | a ticket is linked |
+| `verifier` | **Verification Gate** | adjudicates every candidate: confirmed / rejected / uncertain | any specialist found something |
 
-Calls 1–6 run only if the router selects them (a PR with no migration files never pays for
-call 5), and call 7 is skipped entirely when the analyzers found nothing. Each returns
-schema-validated structured output, so a malformed response is a retry rather than a crash.
+Two consequences of the "wakes up when" column: a documentation-only PR costs nothing, and
+a PR whose specialists all come back clean never pays for the verifier. Roughly 40% of
+candidates are rejected at the gate in practice (38–43% across runs), so it earns its ~22% share of the tokens.
 
-**Everything else is ordinary Python:** fetching the PR, redacting secrets, choosing which
-analyzers apply, assigning finding IDs, computing the risk score, writing the summary
-sentence, and rendering the comment/dashboard/report. That means the same PR analyzed twice
-routes identically and scores identically for the same findings — the variance is confined
-to model judgement, which is exactly what the golden-set eval measures. This is the core
-trustworthiness decision (see DECISIONS.md, ADR-1 and ADR-3).
+**Adding a specialist** is a four-line change: append an `Agent(...)` to `AGENTS` with its
+role, category, trigger, and prompt; add the `Category` enum member; add golden-set cases.
+The workflow, scoring, and renderers need no changes — they read `AGENTS`.
 
-A note on vocabulary: "agent" here means the whole system — the pipeline that gathers
-context, decides what to check, judges, self-verifies, and reports. The seven calls are its
-reasoning steps, not seven independent agents negotiating with each other; that design was
-considered and rejected (ADR-1).
+## What is deliberately *not* an agent
+
+Fetching the PR, redacting secrets, deciding which agents wake up, assigning finding IDs,
+computing the risk score, writing the summary sentence, and rendering the
+comment/dashboard/report are all ordinary Python. The router in particular looks like a job
+for a model and deliberately isn't — it is path and pattern matching, so it is free,
+instant, and identical on every run.
+
+That boundary is the core trustworthiness decision (DECISIONS.md, ADR-1 and ADR-3): the
+same PR routes and scores identically on a re-run, so the only variance is agent judgement
+— which is exactly what the golden-set eval measures.
+
+A note on vocabulary: the **workflow** is the whole system; the **agents** are its seven
+reasoning steps. They do not negotiate with each other or choose their own control flow —
+that design was considered and rejected (ADR-1). Each is dispatched deterministically, and
+their disagreements are settled by the Verification Gate rather than by debate.
 
 ## Data contracts
 
 `core/schemas.py` defines the single source of truth: `Report` (findings with verdicts +
-provenance, redaction log, injection signals, usage/cost, analyzers run/skipped). The PR
+provenance, redaction log, injection signals, usage/cost, agents run/skipped). The PR
 comment, terminal view, dashboard, and eval scorer are four renderings of this one JSON —
 no side-channel data anywhere.
 
@@ -115,7 +126,7 @@ observability is never a runtime dependency.
 
 | Failure | Behavior |
 |---------|----------|
-| One analyzer errors after retries | Recorded in `analyzers_failed` (distinct from by-design skips), removed from `analyzers_run`, rendered as a warning in comment/terminal/dashboard |
+| One agent errors after retries | Recorded in `agents_failed` (distinct from by-design skips), removed from `agents_run`, rendered as a warning in comment/terminal/dashboard |
 | Verifier errors | All candidates downgraded to *uncertain* with the reason attached |
 | Rate limit (free tier) | Backoff up to ~60s per retry; sequential mode keeps within ~10 req/min |
 | Diff exceeds size cap | Truncated with an explicit medium-severity "analysis is partial" finding |
@@ -124,7 +135,7 @@ observability is never a runtime dependency.
 
 ## Scaling model (what changes on a paid tier / at org scale)
 
-- `llm.max_concurrency > 1` → analyzers fan out in parallel (same code path, asyncio semaphore)
+- `llm.max_concurrency > 1` → agents fan out in parallel (same code path, asyncio semaphore)
 - Very large PRs → chunked per-file analysis with a map-reduce aggregation step (planned,
   Level-2 in IMPLEMENTATION_PLAN.md); the PoC truncates with an explicit finding instead of
   silently degrading

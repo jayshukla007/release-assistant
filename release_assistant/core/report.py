@@ -63,7 +63,7 @@ def to_markdown(report: Report) -> str:
         lines.append("")
         for f in active:
             location = f"`{_md(f.file)}`" + (f" line {int(f.line)}" if f.line else "")
-            lines.append(f"<details><summary><b>{f.id} — {_md(f.title)}</b> ({f.severity.value}, {f.analyzer})</summary>")
+            lines.append(f"<details><summary><b>{f.id} — {_md(f.title)}</b> ({f.severity.value}, {f.agent})</summary>")
             lines.append("")
             lines.append(f"**Where:** {location}")
             lines.append("")
@@ -89,18 +89,18 @@ def to_markdown(report: Report) -> str:
         lines.append(f"<details><summary>🗑️ {len(rejected)} candidate finding(s) rejected by the verification pass (false-positive filter)</summary>")
         lines.append("")
         for f in rejected:
-            lines.append(f"- **{_md(f.title)}** (`{_md(f.file)}`, {f.analyzer}) — {_md(f.verification_reason or '')}")
+            lines.append(f"- **{_md(f.title)}** (`{_md(f.file)}`, {f.agent}) — {_md(f.verification_reason or '')}")
         lines.append("</details>")
         lines.append("")
 
     meta: list[str] = []
     if report.ticket:
         meta.append(f"ticket {_md(report.ticket.id)}")
-    meta.append(f"analyzers: {', '.join(report.analyzers_run) or 'none'}")
-    if report.analyzers_failed:
-        meta.append("⚠️ ANALYZERS FAILED (coverage incomplete): " + "; ".join(f"{k} ({v[:80]})" for k, v in report.analyzers_failed.items()))
-    if report.analyzers_skipped:
-        meta.append("skipped: " + "; ".join(f"{k} ({v})" for k, v in report.analyzers_skipped.items()))
+    meta.append(f"agents: {', '.join(report.agents_run) or 'none'}")
+    if report.agents_failed:
+        meta.append("⚠️ AGENTS FAILED (coverage incomplete): " + "; ".join(f"{k} ({v[:80]})" for k, v in report.agents_failed.items()))
+    if report.agents_skipped:
+        meta.append("skipped: " + "; ".join(f"{k} ({v})" for k, v in report.agents_skipped.items()))
     if report.redactions:
         meta.append("redactions: " + ", ".join(f"{r.label}×{r.count}" for r in report.redactions))
     if report.excluded_files:
@@ -184,11 +184,11 @@ def render_terminal(report: Report) -> None:
     if report.redactions:
         console.print("\n[dim]Redactions applied before LLM transmission: " + ", ".join(f"{r.label}×{r.count}" for r in report.redactions) + "[/dim]")
 
-    if report.analyzers_failed:
-        console.print(f"\n[red bold]⚠️  Analyzer failures (coverage incomplete): {', '.join(report.analyzers_failed)}[/red bold]")
+    if report.agents_failed:
+        console.print(f"\n[red bold]⚠️  Agent failures (coverage incomplete): {', '.join(report.agents_failed)}[/red bold]")
     console.print(
-        f"\n[dim]analyzers: {', '.join(report.analyzers_run) or 'none'}"
-        + (f" · skipped: {', '.join(report.analyzers_skipped)}" if report.analyzers_skipped else "")
+        f"\n[dim]agents: {', '.join(report.agents_run) or 'none'}"
+        + (f" · skipped: {', '.join(report.agents_skipped)}" if report.agents_skipped else "")
         + f" · {report.usage.total_tokens:,} tokens · est. ${report.usage.est_cost_usd:.4f} (paid-tier) · model {report.usage.model}[/dim]"
     )
     console.print()

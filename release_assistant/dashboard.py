@@ -294,12 +294,13 @@ _BODY = """<div class="wrap">
   </div>
 
   <section aria-labelledby="h-stage" style="margin-bottom:34px">
-    <h2 id="h-stage">Token usage by pipeline stage</h2>
-    <p class="h2-note">Totalled across every analysis — where the spend actually goes.</p>
+    <h2 id="h-stage">Token usage by agent</h2>
+    <p class="h2-note">Each pull request wakes up to seven agents — six specialists, then the
+      verification gate that adjudicates what they found. Totalled across every analysis.</p>
     <div class="chart-rows" id="c-stage"></div>
     <div class="legend">
-      <span><i style="background:var(--seq)"></i>analyzer</span>
-      <span><i style="background:var(--seq-2)"></i>verification pass — what filtering false positives costs</span>
+      <span><i style="background:var(--seq)"></i>specialist agent</span>
+      <span><i style="background:var(--seq-2)"></i>verification gate — what filtering false positives costs</span>
     </div>
   </section>
 
@@ -406,10 +407,10 @@ if (reports.length) {
       <td>$${num(r.usage?.est_cost_usd).toFixed(4)}</td></tr>`).join("")}
     </tbody></table>`;
 
-  /* stage — aggregate spend per pipeline stage, ranked */
+  /* agents — aggregate spend per agent, ranked */
   const stages = {};
   for (const r of reports) {
-    for (const [stage, n] of Object.entries(r.usage?.per_stage || {})) {
+    for (const [stage, n] of Object.entries(r.usage?.per_agent || {})) {
       stages[stage] = (stages[stage] || 0) + num(n);
     }
   }
@@ -417,7 +418,7 @@ if (reports.length) {
   const maxStage = Math.max(...ranked.map(s => s[1]), 1);
   const grandTotal = ranked.reduce((n, s) => n + s[1], 0) || 1;
   barRows("c-stage", ranked.map(([stage, n]) => ({
-    label: stage.replace("analyzer:", ""),
+    label: stage.replace("agent:", ""),
     segments: [{ pct: (n / maxStage) * 100, color: stage === "verifier" ? "--seq-2" : "--seq" }],
     value: `${fmt(n)}<em> · ${((n / grandTotal) * 100).toFixed(0)}%</em>`,
     tip: `${stage}: ${fmt(n)} tokens`,
@@ -449,9 +450,9 @@ document.getElementById("strip").innerHTML = reports.length ? `
     <div class="n">driven by PR #${num(worst.pr_number)}</div></div>
   <div class="stat"><div class="k">Needs attention</div>
     <div class="v">${all.length}</div><div class="n">${esc(sevText)}</div></div>
-  <div class="stat"><div class="k">False positives filtered</div>
+  <div class="stat"><div class="k">Noise removed before you saw it</div>
     <div class="v">${rejected}</div>
-    <div class="n">${kept ? Math.round((rejected / kept) * 100) : 0}% of candidates rejected by the verifier</div></div>
+    <div class="n">${kept ? Math.round((rejected / kept) * 100) : 0}% of what the agents proposed was rejected by the verification gate</div></div>
   <div class="stat"><div class="k">Tokens · cost</div>
     <div class="v">${fmt(tokens)}</div>
     <div class="n">$${cost.toFixed(4)} total · $${(cost / reports.length).toFixed(4)} per PR</div></div>` : "";
@@ -464,7 +465,7 @@ function findingBlock(f) {
     <div class="head">${sevChip(sev)}
       <span class="t">${esc(f.title)}</span>
       <span class="loc">${loc}</span>
-      <span class="chip">${esc(f.analyzer)}</span>
+      <span class="chip">${esc(f.agent)}</span>
       <span class="chip">${esc(f.verdict || "—")}</span></div>
     ${f.snippet && String(f.snippet).trim() ? `<pre>${esc(String(f.snippet).trim().slice(0, 600))}</pre>` : ""}
     <p><b>Why:</b> ${esc(f.explanation)}</p>
@@ -482,7 +483,7 @@ document.getElementById("prs").innerHTML = reports.length === 0
     for (const f of active) c[f.severity] = (c[f.severity] || 0) + 1;
     const counts = SEV_ORDER.filter(s => c[s]).map(s => `${c[s]} ${s}`).join(" · ") || "clean";
     const reds = (r.redactions || []).map(x => `${x.label}×${x.count}`).join(", ");
-    const failed = Object.entries(r.analyzers_failed || {});
+    const failed = Object.entries(r.agents_failed || {});
     return `<details class="pr">
       <summary>
         <div>
@@ -502,7 +503,7 @@ document.getElementById("prs").innerHTML = reports.length === 0
           <span>Manipulation attempt detected: this pull request contains text aimed at automated review tooling.
           The agent ignored it — reviewers should not.</span></div>` : ""}
         ${failed.length ? `<div class="banner"><span class="i">⚠</span>
-          <span>Analyzer failure — coverage incomplete:
+          <span>Agent failure — coverage incomplete:
           ${esc(failed.map(([k, v]) => `${k} (${v})`).join("; "))}</span></div>` : ""}
         <div class="sect">Summary</div>
         <p class="prose">${esc(r.summary)}</p>
@@ -513,9 +514,9 @@ document.getElementById("prs").innerHTML = reports.length === 0
           ).join("")}</ul>` : ""}
         <div class="sect">Run detail</div>
         <div class="kv">
-          analyzers: ${esc((r.analyzers_run || []).join(", ") || "none")}<br>
-          ${Object.entries(r.analyzers_skipped || {}).map(([k, v]) => `skipped ${esc(k)} — ${esc(v)}`).join("<br>") || ""}
-          ${Object.keys(r.analyzers_skipped || {}).length ? "<br>" : ""}
+          agents: ${esc((r.agents_run || []).join(", ") || "none")}<br>
+          ${Object.entries(r.agents_skipped || {}).map(([k, v]) => `skipped ${esc(k)} — ${esc(v)}`).join("<br>") || ""}
+          ${Object.keys(r.agents_skipped || {}).length ? "<br>" : ""}
           ${reds ? `redacted before transmission: ${esc(reds)}<br>` : ""}
           ${(r.excluded_files || []).length ? `excluded by policy: ${esc(r.excluded_files.join(", "))}<br>` : ""}
           ${fmt(r.usage?.total_tokens)} tokens · $${num(r.usage?.est_cost_usd).toFixed(4)} est.

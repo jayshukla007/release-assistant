@@ -13,7 +13,7 @@ def _report(findings):
 
 def _finding(idx, category, title, file="app/discounts.py", verdict=Verdict.confirmed):
     raw = make_finding(title=title, file=file)
-    return Finding(id=f"F{idx}", analyzer="x", category=category, verdict=verdict, **raw.model_dump())
+    return Finding(id=f"F{idx}", agent="x", category=category, verdict=verdict, **raw.model_dump())
 
 
 def test_hits_misses_and_false_positives():

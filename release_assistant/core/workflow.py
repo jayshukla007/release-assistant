@@ -1,13 +1,13 @@
 """The agent pipeline as a LangGraph state graph.
 
-    START → sanitize → route → analyze → (verify | aggregate) → aggregate → END
+    START → sanitize → route → agents → (verify | aggregate) → aggregate → END
 
 Design decisions (see docs/DECISIONS.md):
-- Deterministic orchestration; LLM judgment lives only inside analyzer/verifier
+- Deterministic orchestration; LLM judgment lives only inside agent/verifier
   nodes. Routing and scoring are plain code — reproducible and free.
-- Analyzer concurrency is a config knob: 1 (sequential) on the free tier's
+- Agent concurrency is a config knob: 1 (sequential) on the free tier's
   ~10 req/min budget, higher on paid tiers. Same code either way.
-- Analyzer failures degrade the report (recorded as skipped) instead of
+- Agent failures degrade the report (recorded as skipped) instead of
   killing the run; a verifier failure downgrades findings to "uncertain"
   rather than silently passing them as confirmed.
 """
@@ -25,11 +25,11 @@ from langgraph.graph import END, START, StateGraph
 
 from ..config import AppConfig
 from .types import PRData
-from .analyzers import REGISTRY, VERIFIER_PROMPT, build_pr_content
+from .agents import AGENTS, VERIFIER_AGENT_PROMPT, build_pr_content
 from .llm import LLMClient, LLMError, estimate_cost_usd
 from .sanitizer import Sanitizer
 from .schemas import (
-    AnalyzerOutput,
+    AgentFindings,
     Category,
     Finding,
     Redaction,
@@ -71,7 +71,7 @@ def _failure_reason(error: str) -> str:
     return "unknown_error"
 
 
-class PipelineState(TypedDict, total=False):
+class WorkflowState(TypedDict, total=False):
     pr: PRData
     pr_content: str
     redactions: list[Redaction]
@@ -90,7 +90,7 @@ class PipelineState(TypedDict, total=False):
 
 
 @dataclass
-class Pipeline:
+class AgentWorkflow:
     config: AppConfig
     llm: LLMClient
     sanitizer: Sanitizer
@@ -98,27 +98,27 @@ class Pipeline:
     # ------------------------------------------------------------------ build
 
     def build(self):
-        graph = StateGraph(PipelineState)
+        graph = StateGraph(WorkflowState)
         graph.add_node("sanitize", self.sanitize)
         graph.add_node("route", self.route)
-        graph.add_node("analyze", self.analyze)
+        graph.add_node("agents", self.run_agents)
         graph.add_node("verify", self.verify)
         graph.add_node("aggregate", self.aggregate)
         graph.add_edge(START, "sanitize")
         graph.add_edge("sanitize", "route")
-        graph.add_edge("route", "analyze")
-        graph.add_conditional_edges("analyze", self._needs_verify, {"verify": "verify", "aggregate": "aggregate"})
+        graph.add_edge("route", "agents")
+        graph.add_conditional_edges("agents", self._needs_verify, {"verify": "verify", "aggregate": "aggregate"})
         graph.add_edge("verify", "aggregate")
         graph.add_edge("aggregate", END)
         return graph.compile()
 
     @staticmethod
-    def _needs_verify(state: PipelineState) -> str:
+    def _needs_verify(state: WorkflowState) -> str:
         return "verify" if any(not f.rule_based for f in state["findings"]) else "aggregate"
 
     # -------------------------------------------------------------- sanitize
 
-    def sanitize(self, state: PipelineState) -> dict:
+    def sanitize(self, state: WorkflowState) -> dict:
         pr = state["pr"]
         deny = self.config.sanitizer.deny_paths
 
@@ -179,7 +179,7 @@ class Pipeline:
             findings.append(
                 Finding(
                     id=f"F{len(findings) + 1}",
-                    analyzer="sanitizer",
+                    agent="sanitizer",
                     category=Category.security,
                     title=f"Credential committed in diff ({label})",
                     severity=Severity.high,
@@ -211,7 +211,7 @@ class Pipeline:
             findings.append(
                 Finding(
                     id=f"F{len(findings) + 1}",
-                    analyzer="sanitizer",
+                    agent="sanitizer",
                     category=Category.security,
                     title=(
                         "Prompt-injection attempt targeting the AI reviewer"
@@ -251,7 +251,7 @@ class Pipeline:
             findings.append(
                 Finding(
                     id=f"F{len(findings) + 1}",
-                    analyzer="sanitizer",
+                    agent="sanitizer",
                     category=Category.process,
                     title="Diff exceeded size limit — analysis is partial",
                     severity=Severity.medium,
@@ -283,11 +283,11 @@ class Pipeline:
 
     # ----------------------------------------------------------------- route
 
-    def route(self, state: PipelineState) -> dict:
+    def route(self, state: WorkflowState) -> dict:
         pr = state["pr"]
         selected: list[str] = []
         skipped: dict[str, str] = {}
-        for spec in REGISTRY:
+        for spec in AGENTS:
             should_run, reason = spec.trigger(pr)
             if should_run:
                 selected.append(spec.name)
@@ -309,7 +309,7 @@ class Pipeline:
             findings.append(
                 Finding(
                     id=f"F{len(findings) + 1}",
-                    analyzer="router",
+                    agent="router",
                     category=Category.process,
                     title=title,
                     severity=severity,
@@ -325,10 +325,10 @@ class Pipeline:
             )
         return {"selected": selected, "skipped": skipped, "findings": findings}
 
-    # --------------------------------------------------------------- analyze
+    # ------------------------------------------------------------ run agents
 
-    async def analyze(self, state: PipelineState) -> dict:
-        specs = [s for s in REGISTRY if s.name in state["selected"]]
+    async def run_agents(self, state: WorkflowState) -> dict:
+        specs = [s for s in AGENTS if s.name in state["selected"]]
         semaphore = asyncio.Semaphore(max(1, self.config.llm.max_concurrency))
         pr_content = state["pr_content"]
 
@@ -338,8 +338,8 @@ class Pipeline:
                     output, usage = await self.llm.structured(
                         system=spec.system_prompt,
                         user=pr_content,
-                        schema=AnalyzerOutput,
-                        stage=f"analyzer:{spec.name}",
+                        schema=AgentFindings,
+                        stage=f"agent:{spec.name}",
                     )
                     return spec, output, usage, None
                 except LLMError as exc:
@@ -367,24 +367,24 @@ class Pipeline:
                 findings.append(
                     Finding(
                         id=f"F{len(findings) + 1}",
-                        analyzer=spec.name,
+                        agent=spec.name,
                         category=spec.category,
                         **raw.model_dump(),
                     )
                 )
-        # A failed analyzer did NOT run — analyzers_run must not claim it did.
+        # A failed agent did NOT run — agents_run must not claim it did.
         selected = [name for name in state["selected"] if name not in failed]
         return {"findings": findings, "usage": usage, "summaries": summaries, "skipped": skipped, "failed": failed, "selected": selected}
 
     # ---------------------------------------------------------------- verify
 
-    async def verify(self, state: PipelineState) -> dict:
+    async def verify(self, state: WorkflowState) -> dict:
         candidates = [f for f in state["findings"] if not f.rule_based]
         payload = json.dumps(
             [
                 {
                     "finding_id": f.id,
-                    "analyzer": f.analyzer,
+                    "agent": f.agent,
                     "severity": f.severity.value,
                     "title": f.title,
                     "file": f.file,
@@ -402,7 +402,7 @@ class Pipeline:
         usage = list(state.get("usage", []))
         try:
             output, record = await self.llm.structured(
-                system=VERIFIER_PROMPT, user=user, schema=VerifierOutput, stage="verifier"
+                system=VERIFIER_AGENT_PROMPT, user=user, schema=VerifierOutput, stage="verifier"
             )
             usage.append(record)
             verdict_map = {v.finding_id: v for v in output.verdicts}
@@ -425,7 +425,7 @@ class Pipeline:
 
     # ------------------------------------------------------------- aggregate
 
-    def aggregate(self, state: PipelineState) -> dict:
+    def aggregate(self, state: WorkflowState) -> dict:
         pr = state["pr"]
         cfg = self.config.scoring
         findings = state["findings"]
@@ -456,7 +456,7 @@ class Pipeline:
         output_tokens = sum(u.output_tokens for u in usage_records)
         usage = ReportUsage(
             model=self.config.llm.model,
-            per_stage={u.stage: u.input_tokens + u.output_tokens for u in usage_records},
+            per_agent={u.stage: u.input_tokens + u.output_tokens for u in usage_records},
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=input_tokens + output_tokens,
@@ -470,9 +470,9 @@ class Pipeline:
             pr_title=state.get("safe_title") or "",
             pr_url=pr.url,
             ticket=state.get("safe_ticket"),
-            analyzers_run=state.get("selected", []),
-            analyzers_skipped=state.get("skipped", {}),
-            analyzers_failed=state.get("failed", {}),
+            agents_run=state.get("selected", []),
+            agents_skipped=state.get("skipped", {}),
+            agents_failed=state.get("failed", {}),
             findings=findings,
             risk_score=risk_score,
             risk_level=risk_level,

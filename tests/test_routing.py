@@ -1,27 +1,27 @@
 import pytest
 
-from release_assistant.core.analyzers import REGISTRY
+from release_assistant.core.agents import AGENTS
 from release_assistant.core.types import FileDiff, PRData
 from release_assistant.providers.fixtures import FixtureProvider
 
 
 def spec(name):
-    return next(s for s in REGISTRY if s.name == name)
+    return next(s for s in AGENTS if s.name == name)
 
 
-async def test_migration_pr_triggers_migration_analyzer(fixtures_root):
+async def test_migration_pr_triggers_migration_agent(fixtures_root):
     pr = await FixtureProvider(fixtures_root).get_pr("demo/mini-shop", 2)
     assert spec("migration").trigger(pr)[0] is True
     assert spec("alignment").trigger(pr)[0] is True
 
 
-async def test_non_migration_pr_skips_migration_analyzer(fixtures_root):
+async def test_non_migration_pr_skips_migration_agent(fixtures_root):
     pr = await FixtureProvider(fixtures_root).get_pr("demo/mini-shop", 6)
     should_run, reason = spec("migration").trigger(pr)
     assert should_run is False and reason
 
 
-def test_docs_only_pr_skips_code_analyzers():
+def test_docs_only_pr_skips_code_agents():
     pr = PRData(
         source="fixture", repo="x/y", number=1, title="docs", description="",
         files=[FileDiff(path="docs/guide.md", status="modified", additions=3, deletions=1, patch="")],
