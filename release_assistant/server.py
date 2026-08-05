@@ -17,10 +17,12 @@ spend, so it is fail-closed by default):
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import os
 import re
+from collections import defaultdict
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 
@@ -75,11 +77,22 @@ def validate_number(number: object) -> int:
     return value
 
 
+# Serialize runs per PR: two rapid pushes (or a webhook re-delivery) would
+# otherwise race the publish step's list-then-post dedup and double-post the
+# review. In-process only — multi-replica deployments need a real queue, which
+# is the documented Level-3 change (docs/IMPLEMENTATION_PLAN.md).
+_pr_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
 async def _analyze_and_post(repo: str, number: int) -> None:
-    provider = GitHubProvider()
-    report = await analyze_pr(provider, repo, number, config=load_config())
-    save_report(report)
-    await post_report(provider, report)
+    async with _pr_locks[f"{repo}#{number}"]:
+        provider = GitHubProvider()
+        config = load_config()
+        # publisher.enabled additionally posts verified findings as line-anchored
+        # review comments (idempotent across "synchronize" re-deliveries).
+        report = await analyze_pr(provider, repo, number, config=config, publish_review=config.publisher.enabled)
+        save_report(report)
+        await post_report(provider, report)
 
 
 @app.post("/webhook")

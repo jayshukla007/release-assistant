@@ -100,6 +100,22 @@ class TicketRef(BaseModel):
     url: str | None = None
 
 
+class Publication(BaseModel):
+    """Outcome of the publish step — recorded on the report so a silent posting
+    failure can never masquerade as a posted review."""
+
+    attempted: bool = False
+    posted: bool = False
+    url: str | None = None
+    event: str | None = None  # COMMENT | REQUEST_CHANGES
+    inline_comments: int = 0  # findings anchored to diff lines (as ACTUALLY posted)
+    body_findings: int = 0  # findings that could not be anchored (listed in the review body)
+    demoted: bool = False  # platform rejected the inline anchors; posted body-only instead
+    deduplicated: int = 0  # findings skipped because an identical comment already exists
+    dedup_degraded: bool = False  # existing-comment listing failed; duplicates possible
+    reason: str | None = None  # allowlisted reason when not posted
+
+
 class ReportUsage(BaseModel):
     model: str
     per_agent: dict[str, int] = Field(default_factory=dict)  # "agent:<name>" | "verifier" -> total tokens
@@ -129,6 +145,7 @@ class Report(BaseModel):
     injection_signals: list[str] = Field(default_factory=list)
     excluded_files: list[str] = Field(default_factory=list)  # matched sanitizer deny_paths
     usage: ReportUsage
+    publication: Publication | None = None  # set only when the publish step ran
 
     @property
     def active_findings(self) -> list[Finding]:

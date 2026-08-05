@@ -8,12 +8,13 @@ Each fixture lives in <root>/pr-<n>/ as:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import yaml
 
 from ..core.schemas import TicketRef
-from ..core.types import PRData, clip_diff, parse_unified_diff
+from ..core.types import PRData, ReviewPlan, ReviewResult, clip_diff, parse_unified_diff
 
 
 class FixtureProvider:
@@ -56,3 +57,35 @@ class FixtureProvider:
         out = self.comments_dir / f"pr-{number}-comment.md"
         out.write_text(body)
         return str(out)
+
+    def _review_path(self, number: int) -> Path:
+        return self.comments_dir / f"pr-{number}-review.json"
+
+    async def post_review(self, repo: str, number: int, plan: ReviewPlan) -> ReviewResult:
+        """Offline analogue of the GitHub Reviews API: append the review to a
+        JSON file so idempotency behaves like the real thing across runs."""
+        self.comments_dir.mkdir(parents=True, exist_ok=True)
+        out = self._review_path(number)
+        reviews = json.loads(out.read_text()) if out.is_file() else []
+        reviews.append(
+            {
+                "body": plan.body,
+                "event": plan.event,
+                "comments": [
+                    {"path": c.path, "line": c.line, "body": c.body, "fingerprint": c.fingerprint}
+                    for c in plan.comments
+                ],
+            }
+        )
+        out.write_text(json.dumps(reviews, indent=2))
+        return ReviewResult(url=str(out), inline_comments=len(plan.comments), event=plan.event)
+
+    async def list_posted_bodies(self, repo: str, number: int) -> list[str]:
+        out = self._review_path(number)
+        if not out.is_file():
+            return []
+        bodies: list[str] = []
+        for review in json.loads(out.read_text()):
+            bodies.append(review.get("body") or "")
+            bodies.extend(comment.get("body") or "" for comment in review.get("comments", []))
+        return bodies

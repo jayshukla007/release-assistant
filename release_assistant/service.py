@@ -25,13 +25,22 @@ async def analyze_pr(
     config: AppConfig | None = None,
     llm: LLMClient | None = None,
     sanitizer: Sanitizer | None = None,
+    publish_review: bool = False,
 ) -> Report:
+    """Run the pipeline. With publish_review=True the workflow's publish step
+    posts verified findings back to the PR as a line-anchored review (the
+    outcome lands in report.publication); otherwise the run is read-only."""
     config = config or load_config()
     llm = llm or ChatModelClient(config.llm)
     sanitizer = sanitizer or build_sanitizer(config.sanitizer.engine)
 
     pr = await provider.get_pr(repo, number)
-    graph = AgentWorkflow(config=config, llm=llm, sanitizer=sanitizer).build()
+    graph = AgentWorkflow(
+        config=config,
+        llm=llm,
+        sanitizer=sanitizer,
+        publisher=provider if publish_review else None,
+    ).build()
     state = await graph.ainvoke({"pr": pr, "findings": [], "usage": []})
     return state["report"]
 

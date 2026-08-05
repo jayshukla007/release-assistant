@@ -62,3 +62,18 @@ scoring:
   # Findings the verifier marked "uncertain" count at this fraction of weight.
   uncertain_factor: 0.5
   levels: { low: 10, medium: 30, high: 60 } # upper bounds; above "high" = critical
+
+publisher:
+  # Line-anchored review comments for verified findings (CLI: --post-review).
+  # enabled=true makes the webhook server publish automatically; the CLI flag
+  # works regardless of this switch.
+  enabled: false
+  # Only verifier-CONFIRMED findings at/above this severity are posted inline.
+  min_severity: high
+  # Also post findings the verifier marked "uncertain" (off = precision first).
+  include_uncertain: false
+  # Inline-comment cap per review; overflow findings go into the review body.
+  max_comments: 20
+  # Severity at/above which the review uses REQUEST_CHANGES instead of COMMENT.
+  # Null keeps every review advisory-only (a human makes the merge decision).
+  request_changes_at: null

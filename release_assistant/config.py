@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class LLMConfig(BaseModel):
@@ -43,6 +43,32 @@ class ScoringConfig(BaseModel):
     levels: dict[str, int] = {"low": 10, "medium": 30, "high": 60}
 
 
+class PublisherConfig(BaseModel):
+    """Inline PR review publishing (line-anchored comments for verified findings).
+
+    Accuracy defaults are deliberately conservative: only verifier-CONFIRMED
+    findings at high severity or above are posted inline, and the review event
+    is always COMMENT (advisory-only) unless request_changes_at is set.
+    """
+
+    enabled: bool = False  # auto-publish switch for the webhook server; CLI uses --post-review
+    min_severity: str = "high"  # inline-comment threshold (blocker|high|medium|low|info)
+    include_uncertain: bool = False  # False = confirmed findings only
+    max_comments: int = 20  # inline cap; overflow findings go into the review body
+    request_changes_at: str | None = None  # severity that escalates the event; None = always COMMENT
+
+    # Severities are validated HERE, at config load, so a typo fails the run at
+    # startup — the publish step itself must never raise (it degrades to a
+    # recorded Publication instead).
+    @field_validator("min_severity", "request_changes_at")
+    @classmethod
+    def _known_severity(cls, value: str | None) -> str | None:
+        allowed = {"blocker", "high", "medium", "low", "info"}
+        if value is not None and value not in allowed:
+            raise ValueError(f"unknown severity {value!r} (expected one of {sorted(allowed)})")
+        return value
+
+
 DEFAULT_PRICING: dict[str, dict[str, float]] = {
     "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
     "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
@@ -54,6 +80,7 @@ class AppConfig(BaseModel):
     pricing: dict[str, dict[str, float]] = DEFAULT_PRICING
     sanitizer: SanitizerConfig = SanitizerConfig()
     scoring: ScoringConfig = ScoringConfig()
+    publisher: PublisherConfig = PublisherConfig()
 
 
 def _untrusted_cwd() -> bool:

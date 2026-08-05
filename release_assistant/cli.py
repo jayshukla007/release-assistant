@@ -25,6 +25,11 @@ def analyze(
     repo: str = typer.Argument(..., help="GitHub repository, e.g. fastapi/fastapi"),
     pr: int = typer.Argument(..., help="Pull request number"),
     post: bool = typer.Option(False, "--post", help="Post the report as a PR comment (needs GITHUB_TOKEN)"),
+    post_review: bool = typer.Option(
+        False,
+        "--post-review",
+        help="Post verified findings as line-anchored review comments on the PR (needs GITHUB_TOKEN)",
+    ),
     reports_dir: Path = typer.Option(Path("reports"), help="Where report JSON files are written"),
     config_path: Path = typer.Option(None, "--config", help="Path to config.yaml"),
 ):
@@ -36,13 +41,26 @@ def analyze(
 
     async def run():
         provider = GitHubProvider()
-        report = await analyze_pr(provider, repo, pr, config=load_config(config_path))
+        report = await analyze_pr(provider, repo, pr, config=load_config(config_path), publish_review=post_review)
         path = save_report(report, reports_dir)
         render_terminal(report)
         console.print(f"[dim]report: {path}[/dim]")
         if post:
             url = await post_report(provider, report)
             console.print(f"[green]comment posted:[/green] {url}")
+        if report.publication is not None:
+            p = report.publication
+            if p.posted:
+                console.print(
+                    f"[green]review posted:[/green] {p.url} "
+                    f"[dim]({p.inline_comments} inline, {p.body_findings} in body, {p.deduplicated} already posted, event {p.event})[/dim]"
+                )
+                if p.demoted:
+                    console.print("[yellow]note:[/yellow] GitHub rejected the inline anchors (PR updated since analysis?) — findings were posted in the review body instead")
+            else:
+                console.print(f"[yellow]review not posted:[/yellow] {p.reason}")
+            if p.dedup_degraded:
+                console.print("[yellow]note:[/yellow] could not list existing comments — duplicate comments are possible on this run")
 
     asyncio.run(run())
 

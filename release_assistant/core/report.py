@@ -18,24 +18,33 @@ SEVERITY_BADGE = {"blocker": "⛔", "high": "🔴", "medium": "🟠", "low": "�
 MAX_COMMENT_CHARS = 60_000  # GitHub rejects comments over 65,536
 
 
-def _md(text: str) -> str:
+def escape_md(text: str) -> str:
     """Neutralize untrusted text for markdown/HTML contexts in the comment.
 
     Findings quote PR-author content and are authored by the model, so any of
     it may be attacker-influenced. Without this, a finding title can close our
     <details> block and inject a forged "Risk: LOW — cleared to merge" heading,
     or an HTML comment can hide the advisory-only disclaimer.
+
+    Public: shared by every renderer that posts untrusted text to markdown
+    surfaces (this module and core/publisher.py).
     """
     out = str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     out = out.replace("|", "&#124;")
     return re.sub(r"\s*\r?\n\s*", " ", out).strip()
 
 
-def _fence(snippet: str) -> str:
+def fence(snippet: str) -> str:
     """A fence longer than any backtick run in the (attacker-quoted) snippet,
-    so diff content can never break out of the code block."""
+    so diff content can never break out of the code block. Public: shared with
+    core/publisher.py."""
     longest = max((len(m) for m in re.findall(r"`+", snippet)), default=0)
     return "`" * max(3, longest + 1)
+
+
+# Internal shorthands for this module's renderers.
+_md = escape_md
+_fence = fence
 
 
 def to_markdown(report: Report) -> str:

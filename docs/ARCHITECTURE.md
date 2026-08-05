@@ -20,9 +20,11 @@ flowchart TB
         AN["6 specialist agents<br/>Correctness, Security, Test Coverage,<br/>API Compatibility, Database, Release Manager"]
         VF["Verification Gate<br/>adjudicates every candidate"]
         AG["Aggregator<br/>deterministic risk score"]
+        PUB["Publisher<br/>line-anchored review comments<br/>(opt-in, confirmed findings only)"]
     end
     subgraph outputs["Renderings of one Report JSON"]
         CMT["PR comment"]
+        REV["Inline PR review"]
         TERM["Terminal"]
         DASH["Static dashboard"]
         EVAL["Eval harness"]
@@ -30,8 +32,9 @@ flowchart TB
     CLI --> P
     GHA --> P
     SRV --> P
-    P --> SAN --> RT --> AN --> VF --> AG
+    P --> SAN --> RT --> AN --> VF --> AG --> PUB
     AG --> CMT & TERM & DASH & EVAL
+    PUB --> REV
 
     classDef ai fill:#e8f0fb,stroke:#2a78d6,stroke-width:2px
     class AN,VF ai
@@ -43,7 +46,7 @@ ordinary Python.
 
 ## The workflow (LangGraph state graph)
 
-`sanitize → route → agents → (verify | aggregate) → aggregate`
+`sanitize → route → agents → (verify | aggregate) → aggregate → publish`
 
 | Node | Kind | What it does |
 |------|------|--------------|
@@ -52,6 +55,7 @@ ordinary Python.
 | **agents** | AI | The selected specialist agents run against a shared, sanitized PR context block; each returns `AgentFindings`, schema-validated at the call layer; concurrency is a config knob (sequential on the free tier); one agent failing degrades the report, never kills the run |
 | **verify** | AI | The Verification Gate adjudicates every candidate finding: confirmed / rejected / uncertain. Fail-safe: if the gate itself fails, findings downgrade to *uncertain*, never silently pass as confirmed. Skipped entirely when no agent found anything |
 | **aggregate** | deterministic | Severity-weighted risk score (uncertain findings at a configured fraction), risk level, deterministic executive summary, first-party token/cost accounting |
+| **publish** | deterministic | Opt-in (CLI `--post-review`, server `publisher.enabled`): posts verifier-confirmed findings back to the PR as line-anchored review comments. Every anchor is verified against the diff before posting (unverifiable findings go into the review body instead — a wrongly placed comment misleads); hidden fingerprints make re-runs idempotent; the outcome — including any degradation — is recorded on the report as `Publication`, and a posting failure never kills the run. No-op when no publisher is injected |
 
 ## The agents
 
@@ -104,12 +108,16 @@ no side-channel data anywhere.
 
 ## Provider abstraction
 
-The contracts — `RepoProvider` (`get_pr`, `post_comment`), `PRData`, `FileDiff`, and the
-platform-neutral diff utilities — live in `core/types.py`, so the dependency direction is
-strictly `providers → core`. Implementations: `GitHubProvider` (REST, read-only without a
-token; GitHub-specific ticket-linking lives here too) and `FixtureProvider` (local seeded
-PRs). A GitLab or Jira adapter implements the same protocol against core alone — the
-pipeline never imports a platform SDK. Repo + PR number are **runtime
+The contracts — `RepoProvider` (`get_pr`, `post_comment`), the optional capability
+`ReviewPublisher` (`post_review`, `list_posted_bodies` — kept separate so read-only
+providers stay valid implementations), `PRData`, `FileDiff`, `ReviewPlan`/`ReviewResult`,
+and the platform-neutral diff utilities — live in `core/types.py`, so the dependency
+direction is strictly `providers → core`. Implementations: `GitHubProvider` (REST,
+read-only without a token; GitHub-specific ticket-linking lives here too) and
+`FixtureProvider` (local seeded PRs). A GitLab or Jira adapter implements the same
+protocols against core alone — the pipeline never imports a platform SDK, and the review
+fingerprint format is core's concern (providers return raw comment bodies; core extracts
+its own markers). Repo + PR number are **runtime
 arguments**, tokens are env vars, model choice is config: pointing the agent at a different
 repo/platform/model never touches `core/`.
 

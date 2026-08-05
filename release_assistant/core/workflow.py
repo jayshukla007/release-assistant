@@ -1,6 +1,6 @@
 """The agent pipeline as a LangGraph state graph.
 
-    START → sanitize → route → agents → (verify | aggregate) → aggregate → END
+    START → sanitize → route → agents → (verify | aggregate) → aggregate → publish → END
 
 Design decisions (see docs/DECISIONS.md):
 - Deterministic orchestration; LLM judgment lives only inside agent/verifier
@@ -24,14 +24,16 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ..config import AppConfig
-from .types import PRData
+from .types import PRData, ReviewPublisher
 from .agents import AGENTS, VERIFIER_AGENT_PROMPT, build_pr_content
 from .llm import LLMClient, LLMError, estimate_cost_usd
+from .publisher import build_review_plan, extract_fingerprints
 from .sanitizer import Sanitizer
 from .schemas import (
     AgentFindings,
     Category,
     Finding,
+    Publication,
     Redaction,
     Report,
     ReportUsage,
@@ -52,6 +54,7 @@ def _failure_reason(error: str) -> str:
     """
     text = error.lower()
     for marker, reason in (
+        ("github_token", "missing_token"),
         ("429", "rate_limited"),
         ("rate limit", "rate_limited"),
         ("quota", "quota_exceeded"),
@@ -94,6 +97,9 @@ class AgentWorkflow:
     config: AppConfig
     llm: LLMClient
     sanitizer: Sanitizer
+    # When set, the publish node posts verified findings back to the PR as a
+    # line-anchored review. None (the default) keeps the pipeline read-only.
+    publisher: ReviewPublisher | None = None
 
     # ------------------------------------------------------------------ build
 
@@ -104,12 +110,14 @@ class AgentWorkflow:
         graph.add_node("agents", self.run_agents)
         graph.add_node("verify", self.verify)
         graph.add_node("aggregate", self.aggregate)
+        graph.add_node("publish", self.publish)
         graph.add_edge(START, "sanitize")
         graph.add_edge("sanitize", "route")
         graph.add_edge("route", "agents")
         graph.add_conditional_edges("agents", self._needs_verify, {"verify": "verify", "aggregate": "aggregate"})
         graph.add_edge("verify", "aggregate")
-        graph.add_edge("aggregate", END)
+        graph.add_edge("aggregate", "publish")
+        graph.add_edge("publish", END)
         return graph.compile()
 
     @staticmethod
@@ -482,6 +490,66 @@ class AgentWorkflow:
             excluded_files=state.get("excluded_files", []),
             usage=usage,
         )
+        return {"report": report}
+
+    # --------------------------------------------------------------- publish
+
+    async def publish(self, state: WorkflowState) -> dict:
+        """Post verified findings back to the PR as a line-anchored review.
+
+        No-op unless a publisher provider was injected. Failures degrade to a
+        recorded Publication on the report — a posting outage must neither kill
+        the run nor be mistaken for a posted review.
+        """
+        if self.publisher is None:
+            return {}
+        report, pr = state["report"], state["pr"]
+        cfg = self.config.publisher
+
+        dedup_degraded = False
+        try:
+            already_posted = extract_fingerprints(await self.publisher.list_posted_bodies(pr.repo, pr.number))
+        except Exception:
+            # Dedup is best-effort: worst case a finding is posted twice,
+            # which is recoverable — a swallowed review is not. But the
+            # degradation must be RECORDED, never silent.
+            already_posted = set()
+            dedup_degraded = True
+
+        plan, deduplicated = build_review_plan(report, pr, cfg, already_posted)
+        if plan is None:
+            reason = "all findings already posted" if deduplicated else "no findings met the publishing threshold"
+            report.publication = Publication(
+                attempted=True, posted=False, deduplicated=deduplicated, dedup_degraded=dedup_degraded, reason=reason
+            )
+            return {"report": report}
+
+        try:
+            # Publication records what the provider ACTUALLY posted (the
+            # ReviewResult), not what the plan intended — the provider may have
+            # demoted rejected inline anchors into the body.
+            result = await self.publisher.post_review(pr.repo, pr.number, plan)
+            report.publication = Publication(
+                attempted=True,
+                posted=True,
+                url=result.url,
+                event=result.event,
+                inline_comments=result.inline_comments,
+                body_findings=plan.body_findings,
+                demoted=result.demoted,
+                deduplicated=deduplicated,
+                dedup_degraded=dedup_degraded,
+            )
+        except Exception as exc:
+            # Same policy as agent failures: only an allowlisted reason is
+            # persisted — raw errors can carry URLs with embedded credentials.
+            report.publication = Publication(
+                attempted=True,
+                posted=False,
+                deduplicated=deduplicated,
+                dedup_degraded=dedup_degraded,
+                reason=_failure_reason(str(exc)),
+            )
         return {"report": report}
 
     @staticmethod

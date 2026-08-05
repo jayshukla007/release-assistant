@@ -43,11 +43,67 @@ class PRData:
     ticket_refs_unresolved: bool = False
 
 
+@dataclass
+class InlineComment:
+    """One line-anchored review comment. `line` is a NEW-file line number that
+    was verified to appear in the diff (RIGHT side) — providers may trust it."""
+
+    path: str
+    line: int
+    body: str
+    fingerprint: str  # stable identity of the underlying finding, for idempotency
+
+
+@dataclass
+class ReviewPlan:
+    """A PR review: summary body + inline comments + event.
+
+    Built deterministically by core/publisher.py from a finished Report;
+    providers only transport it. `event` uses GitHub's vocabulary
+    (COMMENT | REQUEST_CHANGES) — an accepted PoC-scope coupling (ADR: the PoC
+    is GitHub-only); a second platform would map it in its provider.
+    """
+
+    body: str
+    event: str  # COMMENT | REQUEST_CHANGES
+    comments: list[InlineComment] = field(default_factory=list)
+    body_findings: int = 0  # findings listed in the body because they could not be anchored
+
+
+@dataclass
+class ReviewResult:
+    """What a provider ACTUALLY posted — which may differ from the plan when
+    the platform rejected the inline anchors and the provider fell back to a
+    body-only review. Publication records this, never the plan's intent."""
+
+    url: str
+    inline_comments: int
+    event: str
+    demoted: bool = False  # True when inline anchors were rejected and demoted to the body
+
+
 class RepoProvider(Protocol):
     async def get_pr(self, repo: str, number: int) -> PRData: ...
 
     async def post_comment(self, repo: str, number: int, body: str) -> str:
         """Post the report as a PR comment. Returns a URL/path of the comment."""
+        ...
+
+
+class ReviewPublisher(Protocol):
+    """Optional provider capability: posting line-anchored reviews.
+
+    Separate from RepoProvider so read-only providers remain valid
+    implementations; the publish step requires this capability explicitly.
+    """
+
+    async def post_review(self, repo: str, number: int, plan: ReviewPlan) -> ReviewResult: ...
+
+    async def list_posted_bodies(self, repo: str, number: int) -> list[str]:
+        """Raw bodies of reviews/review-comments already on this PR. Core
+        extracts its own fingerprint markers from them (the marker format is
+        core's concern, not the provider's). Must RAISE on failure so the
+        caller can record that dedup ran degraded."""
         ...
 
 
