@@ -12,8 +12,8 @@ def apply_discount(subtotal_cents: int, coupon_rate: float = 0.0) -> int:
     with the tier discount.
     """
     discount = 0.0
-    if subtotal_cents >= TIER_THRESHOLD_CENTS:
+    if subtotal_cents > TIER_THRESHOLD_CENTS:
         discount += subtotal_cents * TIER_RATE
     if coupon_rate:
-        discount += subtotal_cents * coupon_rate
+        discount += (subtotal_cents - discount) * coupon_rate
     return max(0, round(subtotal_cents - discount))
