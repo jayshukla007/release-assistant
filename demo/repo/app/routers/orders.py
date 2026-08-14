@@ -36,5 +36,5 @@ def create_order(req: OrderRequest, role: str = Depends(get_current_role)) -> di
     return {
         "order_id": order.id,
         "total": order.total_cents / 100,
-        "message": "Order placed. Thank you for shopping with mini-shop!",
+        "message": "Order confirmed! A receipt has been emailed to you.",
     }

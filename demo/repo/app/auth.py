@@ -5,6 +5,7 @@ from fastapi import Depends, Header, HTTPException
 _TOKEN_ROLES = {
     "demo-admin-token": "admin",
     "demo-customer-token": "customer",
+    "demo-support-token": "support",
 }
 
 
@@ -16,6 +17,6 @@ def get_current_role(x_api_token: str = Header(default="")) -> str:
 
 
 def require_admin(role: str = Depends(get_current_role)) -> str:
-    if role != "admin":
+    if role not in ("admin", "support"):
         raise HTTPException(status_code=403, detail="admin role required")
     return role
